@@ -60,6 +60,8 @@ def main() -> int:
                 print(f"  LENS {call.get('lens')}: {call.get('result')} ({call.get('prompt_characters')} prompt characters)")
             print(f"Inputs: {entry.get('computed_facts', 0)} computed facts, {entry.get('consensus_sources', 0)} consensus "
                   f"sources, {entry.get('past_cases', 0)} past cases")
+            if entry.get("library_outside_view"):
+                print("Outside view (case library):", entry["library_outside_view"])
             for dropped in entry.get("variant_dropped") or []:
                 score = (dropped.get("rubric") or {}).get("score")
                 print(f"  DRAFT [{dropped.get('move')}] rubric {score} {dropped['problems']}: {dropped['insight']}")
@@ -69,6 +71,10 @@ def main() -> int:
                 # v13.31.4: every field printed in full - judging truncated text led to guessed endings
                 # (the rival view of 23 Nov was cut at 600 characters and filled in by hand).
                 print(f"  WINNER ({len(text.split())} words):", text)
+                if item.get("analysis"):   # v13.32: the verified full write-up
+                    print(f"    FULL ANALYSIS ({len(str(item['analysis']).split())} words, every sentence verified):")
+                    print("      " + str(item["analysis"]).replace("\n\n", "\n      "))
+                print("    write-up:", json.dumps(meta.get("expansion"), ensure_ascii=False))
                 print("    rubric:", json.dumps(meta.get("rubric")))
                 print("    call:", json.dumps(item.get("forecast_contract") or meta.get("forecast_contract"), ensure_ascii=False))
                 print("    lens:", item.get("analytical_lenses"), "| novelty:", json.dumps(meta.get("variant_novelty"), ensure_ascii=False))
@@ -113,6 +119,13 @@ def main() -> int:
                              "most_failed": json.dumps(card.get("most_failed_items"))})
     except OSError as error:
         print(f"(stage score not saved: {error})")
+    try:   # v13.32: Groq prompt-cache use (cached tokens do not count toward the free limits)
+        from services import outside_judge as _oj
+        cached = {k.split(":", 1)[1]: v for k, v in _oj.stats().items() if k.startswith("cached_tokens:")}
+        if cached:
+            print("Groq cached prompt tokens:", cached)
+    except Exception:
+        pass
     print(f"\nGemini API attempts used by this test: {used} of at most {args.max_calls}")
     return 0
 

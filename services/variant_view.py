@@ -32,6 +32,7 @@ So, per exploration slot:
 from __future__ import annotations
 
 import json
+import os
 import re
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping, Sequence
@@ -42,7 +43,14 @@ VERSION = "variant-view-v6-moves"
 # practice (ForecastBench asks at 7, 30, 90, 180 and 365 days). Forecasts may run 7 to 365 days; a docket or
 # agency milestone is preferred for the near term.
 MIN_HORIZON_DAYS = 7
-MAX_HORIZON_DAYS = 365
+# v13.32 (research report of 23 Nov, item 1): ForecastBench's own horizons are 7, 30, 90 and 180 days, and the
+# library's median case takes about 630 days, so the forecast is a MILESTONE inside 180 days whose probability
+# differs between the thesis and its rival; the final outcome goes into the outside view, not the call.
+# EVENT_INTELLIGENCE_MAX_HORIZON_DAYS=365 restores the v13.31 window.
+try:
+    MAX_HORIZON_DAYS = int(os.getenv("EVENT_INTELLIGENCE_MAX_HORIZON_DAYS", "") or 180)
+except ValueError:
+    MAX_HORIZON_DAYS = 180
 MAX_CANDIDATES = 3
 # Any figure or date: a digit (amount, share, count, day, year), a month name ("in June"), or a number
 # word ("three months", "a dozen"). v13.27.2: digits only failed "the June breach was disclosed in
@@ -146,10 +154,16 @@ def consensus(labels: Sequence[str], records: Sequence[Mapping[str, Any]], ask: 
 
 def base_rate_line(view: Mapping[str, Any] | None) -> str:
     rate = _mapping(_mapping(view).get("base_rate"))
-    if not rate or rate.get("rate") is None:
-        return ""
-    return (" OUTSIDE VIEW (Green & Armstrong structured analogies, computed): " + _clean(rate.get("text"))
-            + ". Start the likelihood from this rate and say how this case differs.")
+    library = _clean(_mapping(_mapping(view).get("library_outside_view")).get("text"))
+    out = ""
+    if rate and rate.get("rate") is not None:
+        out += (" OUTSIDE VIEW (Green & Armstrong structured analogies, computed): " + _clean(rate.get("text"))
+                + ". Start the likelihood from this rate and say how this case differs.")
+    if library:
+        # v13.32 (report of 23 Nov, item 1): Kahneman & Tversky - regress the judgment toward the reference class.
+        out += (" OUTSIDE VIEW FROM THE CASE LIBRARY (computed from recorded outcomes): " + library
+                + ". Start forecast_probability from this and move it only for a stated difference.")
+    return out
 
 
 # ---------------------------------------------------------------- 2. generator instruction
@@ -234,6 +248,174 @@ VARIANT_PERCEPTION_RULES_NO_CONSENSUS = (VARIANT_PERCEPTION_RULES
                                         .replace("it misses it", "readers would miss it"))
 
 
+# ---------------------------------------------------------------- 2b2. analyst checks (v13.32)
+# Research report of 23 Nov 2026 ("Raising AI Original Insights to Paid-Analysis Standard"), items 1-3 and 6:
+# * two-sided analogy table (Green & Armstrong 2007: >= 2 analogies; similarity-weighted rule 46% vs modal 40%),
+#   and the "unlike X, this is Y" sentence built from its disanalogy column;
+# * three-slot legal chain - statutory hook -> remedy requested -> the contested step between them (Lawfare's
+#   "distinguish between the unlawful, the lawful, and the policy choices"; ICD 203 logical argumentation);
+# * a milestone forecast with a stated probability (ICD 203: uncertainty expressed in calibrated terms) and a
+#   conditional pair (Metaculus conditionals; ForecastBench shows LLMs weakest on combination questions, so the
+#   conditional is shown for human review and never gated).
+ANALOGY_RULES = (
+    " ANALOGIES: fill variant_perception.analogies with at least TWO entries from PAST CASES, each "
+    "{\"case_id\":\"\",\"shared\":\"what this story shares with it\",\"disanalogy\":\"where it differs\","
+    "\"similarity\":0-10}; then variant_perception.contrast = one sentence of the form \"Unlike <case>, ... \" "
+    "built from those disanalogies (a position, not a summary: what is new here that the precedents did not do).")
+LEGAL_RULES = (
+    " LEGAL MECHANISM: fill variant_perception.legal_chain = {\"hook\":\"the statute or legal theory\","
+    "\"hook_quote\":\"exact words of a record naming it\",\"remedy\":\"the remedy asked for or ordered\","
+    "\"remedy_quote\":\"exact words of a record naming it\",\"contested_step\":\"the step a court must accept "
+    "to get from that hook to that remedy, and why it is contested\"}.")
+FORECAST_RULES = (
+    " FORECAST: a MILESTONE resolvable within 7 to " + str(MAX_HORIZON_DAYS) + " days (a filing, a motion that "
+    "names a specific remedy, a ruling, a settlement term, another party's move), chosen so its probability is "
+    "clearly different if the thesis is right than if the rival_hypothesis is right; put your probability in "
+    "variant_perception.forecast_probability (0-1), starting from the outside view and naming the difference "
+    "that moves it; and add variant_perception.conditional_forecast = {\"if_condition\":\"an event that may or may "
+    "not happen first\",\"question\":\"yes/no question that resolves only if it does\",\"deadline\":\"ISO date\"}."
+    # Mellers/Tetlock's CHAMPS KNOW training (under an hour; Brier scores 6-11% better in people - untested
+    # for language models, so a short reminder only): comparison classes, hunt for evidence, avoid extremes.
+    " Before the probability: compare with the comparison class, look for evidence against, and avoid 0-5% "
+    "or 95-100% unless the records force it.")
+# Meincke, Mollick & Terwiesch (2024, SSRN 4708466) and Terwiesch et al. (arXiv 2607.27553): random constraints
+# raised the diversity of a pool of GPT-4o ideas from 0.585 (zero-shot) to 0.735 (humans 0.773) at no extra calls.
+RANDOM_CONSTRAINTS = (
+    "Start from the actor with the LEAST power in the story and ask what it is forced to do.",
+    "Argue from the remedy asked for, not from the claim made.",
+    "Assume the consensus has the facts right but the consequence wrong.",
+    "Find the step that has no precedent in the PAST CASES.",
+    "Follow who pays and who collects if the demand succeeds.",
+    "Ask what a court would have to accept for the demand to work, and whether it ever has.",
+    "Look for the number that changes the story's scale once computed.",
+    "Ask what the defendant would rather concede than litigate.",
+)
+
+
+# Report of 23 Nov, item 4 ("over-generate with structural diversity ... a contrarian variant per move"): one more
+# call per move that argues against the consensus's implied consequence - counterfactual/contrarian prompting
+# widens the idea pool that plain prompting collapses (Meincke et al. 2024; Si et al. 2025: only 5% of 4,000
+# seeds were non-duplicates). Each variant goes through every check like any candidate.
+CONTRARIAN_RULES = (
+    "\n\nCONTRARIAN VARIANT: argue the position an informed reader would most resist - that the consequence the "
+    "CONSENSUS implies is wrong, or points the other way - and carry it only as far as the records support. The "
+    "rival_hypothesis is then the consensus reading. If the records do not support a contrarian reading, return none.")
+
+
+def contrarian_on() -> bool:
+    return os.getenv("EVENT_INTELLIGENCE_CONTRARIAN", "1").strip() not in {"0", "false", "no"}
+
+
+def random_constraint(seed: str = "") -> str:
+    import hashlib
+    if os.getenv("EVENT_INTELLIGENCE_RANDOM_CONSTRAINTS", "1").strip() in {"0", "false", "no"}:
+        return ""
+    n = int(hashlib.sha256((seed or "x").encode("utf-8")).hexdigest(), 16) % len(RANDOM_CONSTRAINTS)
+    return "ANGLE FOR THIS CALL: " + RANDOM_CONSTRAINTS[n]
+
+
+_LEGAL = re.compile(r"\b(lawsuit|sued|sues|suing|suit|court|complaint|petition|attorney general|injunction|judge|"
+                    r"ruling|plaintiff|defendant|litigation|settlement|consent (?:decree|order))\b", re.I)
+
+
+def is_legal_story(view: Mapping[str, Any] | None) -> bool:
+    view = _mapping(view)
+    text = " ".join([_clean(view.get("labels")), _clean(view.get("consensus"))]
+                    + [_clean(_mapping(c).get("claim")) for c in view.get("claims") or []])
+    return bool(view.get("cases")) or bool(_LEGAL.search(text))
+
+
+def analyst_checks_on() -> bool:
+    return os.getenv("EVENT_INTELLIGENCE_ANALYST_CHECKS", "1").strip() not in {"0", "false", "no"}
+
+
+def normalize_extras(perception: Any) -> dict[str, Any]:
+    """The v13.32 fields of variant_perception, cleaned (used by the generator's normaliser and by repairs)."""
+    value = _mapping(perception)
+    analogies = []
+    for row in value.get("analogies") or []:
+        row = _mapping(row)
+        if _clean(row.get("case_id")):
+            try:
+                similarity = max(0.0, min(10.0, float(row.get("similarity"))))
+            except (TypeError, ValueError):
+                similarity = None
+            analogies.append({"case_id": _clean(row.get("case_id"))[:60], "shared": _clean(row.get("shared"))[:300],
+                              "disanalogy": _clean(row.get("disanalogy"))[:300], "similarity": similarity})
+    chain = _mapping(value.get("legal_chain"))
+    legal = {k: _clean(chain.get(k))[:400] for k in ("hook", "hook_quote", "remedy", "remedy_quote", "contested_step")}
+    cond = _mapping(value.get("conditional_forecast"))
+    conditional = {k: _clean(cond.get(k))[:300] for k in ("if_condition", "question", "deadline")}
+    try:
+        probability = float(value.get("forecast_probability"))
+        probability = probability if 0.0 < probability < 1.0 else None
+    except (TypeError, ValueError):
+        probability = None
+    out: dict[str, Any] = {}
+    if analogies:
+        out["analogies"] = analogies[:5]
+    if _clean(value.get("contrast")):
+        out["contrast"] = _clean(value.get("contrast"))[:400]
+    if any(legal.values()):
+        out["legal_chain"] = legal
+    if any(conditional.values()):
+        out["conditional_forecast"] = conditional
+    if probability is not None:
+        out["forecast_probability"] = round(probability, 3)
+    return out
+
+
+def _in_records(quote: str, rows: Mapping[str, Mapping[str, Any]]) -> bool:
+    words = _norm_words(quote)
+    if len(words.split()) < 3:
+        return False
+    return any(words in _norm_words(r.get("text") or r.get("claim") or r.get("source_excerpt")) for r in rows.values())
+
+
+def analyst_problems(candidate: Mapping[str, Any], view: Mapping[str, Any], records: Sequence[Any]) -> list[str]:
+    """v13.32 checks by code (report of 23 Nov, items 1-3 and 6). Empty list: they hold."""
+    if not analyst_checks_on():
+        return []
+    vp = _vp(candidate)
+    view = _mapping(view)
+    rows = {_clean(_mapping(r).get("evidence_id")): _mapping(r) for r in records or [] if isinstance(r, Mapping)}
+    problems: list[str] = []
+    cases = [_mapping(c) for c in view.get("cases") or []]
+    library = {_clean(c.get("case_id")): c for c in cases}
+    if len(cases) >= 2:
+        valid = [a for a in vp.get("analogies") or [] if _clean(_mapping(a).get("case_id")) in library
+                 and _clean(_mapping(a).get("disanalogy")) and _clean(_mapping(a).get("shared"))]
+        if len({_clean(_mapping(a).get("case_id")) for a in valid}) < 2:
+            problems.append("analogy_table_incomplete")
+        contrast = _clean(vp.get("contrast")).casefold()
+        names = [w for a in valid for w in _bag_words(_clean(library[_clean(_mapping(a).get("case_id"))].get("name")))]
+        if valid and (not contrast.startswith("unlike") or not any(w in contrast for w in names)):
+            problems.append("no_contrast")
+    if is_legal_story(view):
+        chain = _mapping(vp.get("legal_chain"))
+        if not all(_clean(chain.get(k)) for k in ("hook", "remedy", "contested_step")):
+            problems.append("legal_chain_incomplete")
+        elif rows and not (_in_records(_clean(chain.get("hook_quote")), rows)
+                           and _in_records(_clean(chain.get("remedy_quote")), rows)):
+            problems.append("legal_quote_not_in_source")
+    try:
+        probability = float(vp.get("forecast_probability"))
+    except (TypeError, ValueError):
+        probability = None
+    if probability is None or not 0.0 < probability < 1.0:
+        problems.append("no_forecast_probability")
+    if view.get("earlier_theses") and not _clean(vp.get("prior_relation")):
+        problems.append("no_prior_relation")
+    return problems
+
+
+def _bag_words(name: str) -> list[str]:
+    stop = {"united", "states", "america", "state", "inc", "corp", "llc", "company", "the", "and", "for", "of",
+            "ex", "rel", "attorney", "general", "federal", "trade", "commission", "court", "dist", "civil", "cases",
+            "litigation", "re", "in", "v", "co", "prods", "grocery", "people"}
+    return [w for w in re.findall(r"[a-z][a-z&-]{2,}", name.casefold()) if w not in stop][:4]
+
+
 # ---------------------------------------------------------------- 2c. one analytic move per call (v13.31)
 def move_instruction(view: Mapping[str, Any], move: str, fact_ids: Sequence[str] = ()) -> str:
     """The prompt for ONE analytic move (services/analytic_moves.py). States the purpose and the output, not the
@@ -272,6 +454,10 @@ def move_instruction(view: Mapping[str, Any], move: str, fact_ids: Sequence[str]
                "variant_perception.disanalogy; start the forecast's probability from the outcome of the most similar "
                "case (Green & Armstrong: the mechanical rule beat experts' overrides, 45% vs 25%)."
                if (view or {}).get("cases") else "")
+            + ((ANALOGY_RULES if len((view or {}).get("cases") or []) >= 2 else "")
+               + (LEGAL_RULES if is_legal_story(view) else "") + FORECAST_RULES
+               + ("\n" + random_constraint(move + "|" + _clean((view or {}).get("labels"))) if random_constraint("x") else "")
+               if analyst_checks_on() else "")
             + (" Put extends / corrects / contradicts and the earlier thesis in variant_perception.prior_relation."
                if (view or {}).get("earlier_theses") else ""))
 
@@ -485,7 +671,7 @@ OUTSIDE_VIEW_RANGE = (0.15, 0.85)   # v13.31: analyst report - a base rate betwe
 MIN_DIAGNOSTIC_GAP = 0.25
 
 
-def diagnosticity_prompt(candidate: Mapping[str, Any]) -> str:
+def diagnosticity_prompt(candidate: Mapping[str, Any], outside_text: str = "") -> str:
     from services import base_rates
     contract = _mapping(candidate.get("forecast_contract")) or _mapping(
         _mapping(candidate.get("metadata")).get("forecast_contract"))
@@ -493,19 +679,22 @@ def diagnosticity_prompt(candidate: Mapping[str, Any]) -> str:
             "1. p_outside_view: from base rates of comparable events only, ignoring the THESIS.\n"
             "2. p_if_thesis_true: if the THESIS is right.\n3. p_if_thesis_false: if the THESIS is wrong.\n"
             + base_rates.prompt_block()
+            + ("\nCASE LIBRARY OUTSIDE VIEW (computed from recorded outcomes; start p_outside_view here): "
+               + _clean(outside_text) if _clean(outside_text) else "")
             + "\n\nTHESIS: " + _clean(candidate.get("insight") or candidate.get("text"))[:900]
             + "\nFORECAST: " + _clean(contract.get("question"))[:300] + " (by " + _clean(contract.get("deadline"))[:10]
             + ")\n\nReturn JSON {\"p_outside_view\":0.0,\"p_if_thesis_true\":0.0,\"p_if_thesis_false\":0.0,"
               "\"reference_class\":\"which class you used\"}.")
 
 
-def diagnosticity(candidate: Mapping[str, Any], asks: Sequence[Callable[[str], Any]]) -> dict[str, Any]:
+def diagnosticity(candidate: Mapping[str, Any], asks: Sequence[Callable[[str], Any]],
+                   outside_text: str = "") -> dict[str, Any]:
     """Median over the judges that answer. {"checked", "problems", "outside", "gap", "answers"}."""
     import statistics
     answers = []
     for ask in asks:
         try:
-            data = _parse(ask(diagnosticity_prompt(candidate)))
+            data = _parse(ask(diagnosticity_prompt(candidate, outside_text)))
             row = {k: float(data[k]) for k in ("p_outside_view", "p_if_thesis_true", "p_if_thesis_false")}
         except Exception:
             continue
@@ -546,11 +735,13 @@ def number_is_decorative(candidate: Mapping[str, Any], ask: Callable[[str], Any]
 # Analyst report: novel claims were contradicted by the source 9.4-28.6% of the time in AnalysisBank's human
 # audit, against 4.7-15.3% for all claims - every novel claim needs a verification pass. A yes/no check.
 def contradiction_prompt(candidate: Mapping[str, Any], evidence_lines: Sequence[str]) -> str:
+    # v13.32: the records (shared by every candidate of a story) before the insight, so Groq's prefix cache
+    # can reuse them - cached tokens do not count toward the free plan's limits.
     return ("Do these source records CONTRADICT any statement in the insight? Contradict means a record says the "
             "opposite or gives a different fact (date, number, party, outcome); missing support is NOT a "
-            "contradiction.\nINSIGHT: " + _clean(candidate.get("insight") or candidate.get("text"))[:1500]
-            + "\n\nRECORDS:\n" + "\n".join(list(evidence_lines)[:30])
-            + '\n\nReturn JSON {"contradicted": true|false, "statement": "", "evidence_id": "", "record_says": ""}.')
+            "contradiction. Return JSON {\"contradicted\": true|false, \"statement\": \"\", \"evidence_id\": \"\", "
+            "\"record_says\": \"\"}.\n\nRECORDS:\n" + "\n".join(list(evidence_lines)[:30])
+            + "\n\nINSIGHT: " + _clean(candidate.get("insight") or candidate.get("text"))[:1500])
 
 
 def contradiction(candidate: Mapping[str, Any], evidence_lines: Sequence[str], ask: Callable[[str], Any]) -> dict[str, Any]:
@@ -728,15 +919,16 @@ def novelty(candidate: str, view: Mapping[str, Any], ask: Callable[[str], Any]) 
 # ---------------------------------------------------------------- 3d. pre-mortem
 def premortem_prompt(candidate: Mapping[str, Any], evidence_lines: Sequence[str]) -> str:
     contract = _mapping(candidate.get("forecast_contract"))
-    return ("Pre-mortem (Klein): it is " + (_clean(contract.get("deadline"))[:10] or "the deadline") + " and this call "
-            "FAILED.\nCALL: " + _clean(contract.get("question"))[:300]
-            + "\nINSIGHT: " + _clean(candidate.get("insight") or candidate.get("text"))[:900]
+    # v13.32: fixed instructions and the story's evidence first (a shared prefix Groq can cache), the call last.
+    return ("Pre-mortem (Klein): imagine the CALL below FAILED by its deadline. Give the three most likely reasons "
+            "it failed. For each, say whether the evidence ALREADY shows it (quote the record id). Then the KEY "
+            "ASSUMPTIONS CHECK (CIA Tradecraft Primer): list up to 3 things that must be true for the call, each with "
+            'what would undermine it. Return JSON {"reasons":[{"reason":"","already_in_evidence":true|false,'
+            '"evidence_id":""}],"key_assumptions":[{"assumption":"","undermined_by":""}]}.'
             + "\n\nEVIDENCE ALREADY IN HAND:\n" + "\n".join(evidence_lines[:30])
-            + '\n\nGive the three most likely reasons it failed. For each, say whether the evidence above ALREADY '
-              'shows it (quote the record id). Then the KEY ASSUMPTIONS CHECK (CIA Tradecraft Primer): list up to 3 '
-              'things that must be true for the call, each with what would undermine it. Return JSON {"reasons":'
-              '[{"reason":"","already_in_evidence":true|false,"evidence_id":""}],"key_assumptions":[{"assumption":"",'
-              '"undermined_by":""}]}.')
+            + "\n\nDEADLINE: " + (_clean(contract.get("deadline"))[:10] or "the deadline")
+            + "\nCALL: " + _clean(contract.get("question"))[:300]
+            + "\nINSIGHT: " + _clean(candidate.get("insight") or candidate.get("text"))[:900])
 
 
 def premortem(candidate: Mapping[str, Any], evidence_lines: Sequence[str], ask: Callable[[str], Any]) -> dict[str, Any]:
@@ -790,6 +982,16 @@ NEEDS_TEXT = {
     "link_not_connected": ("each mechanism step must connect to the next through a record that mentions both - "
                            "drop a fact that only sits beside the story"),
     "contradicted_by_source": "a record contradicts a statement (shown below); correct it from the record",
+    "analogy_table_incomplete": ("fill variant_perception.analogies with at least two PAST CASES by ID, each with what "
+                                 "it shares with this story and where it differs"),
+    "no_contrast": ("write variant_perception.contrast as one sentence starting \"Unlike <case name>, ...\" from the "
+                    "analogies' disanalogies - what this story does that the precedents did not"),
+    "legal_chain_incomplete": ("fill variant_perception.legal_chain: the statute or theory (hook), the remedy asked for, "
+                               "and the contested step a court must accept to get from one to the other"),
+    "legal_quote_not_in_source": "copy hook_quote and remedy_quote exactly from records that name the statute and the remedy",
+    "no_forecast_probability": ("give variant_perception.forecast_probability between 0 and 1, starting from the outside "
+                                "view and moved only for a stated difference"),
+    "no_prior_relation": "say in variant_perception.prior_relation whether this extends, corrects or contradicts the earlier thesis",
     "routine_call": ("the forecast is a routine step that almost always happens (a defendant answering, moving to "
                      "dismiss or appealing). Forecast something genuinely uncertain that this insight's point predicts "
                      "and its opposite would not: a ruling, a settlement, a product, price or policy change, or "
@@ -835,8 +1037,11 @@ def repair_prompt(candidate: Mapping[str, Any], problems: Sequence[str], evidenc
               '"deadline":"ISO date","resolution_criteria":"public source and rule"},"holder":"named actor",'
               '"variant_perception":{"consensus_quote":"","overlooked_evidence_id":"","why_consensus_misses_it":"",'
               '"mechanism_chain":[{"step":"","evidence_ids":[],"quote":"exact words of the cited record"}],"rival_hypothesis":"",'
-              '"load_bearing_assumption":"","case_id":"","disanalogy":"","prior_relation":""}}.'
-            + ("\nCURRENT VARIANT PERCEPTION: " + json.dumps(_vp(candidate), ensure_ascii=False)[:1500] if _vp(candidate) else ""))
+              '"load_bearing_assumption":"","case_id":"","disanalogy":"","prior_relation":"",'
+              '"analogies":[{"case_id":"","shared":"","disanalogy":"","similarity":0}],"contrast":"Unlike ...",'
+              '"legal_chain":{"hook":"","hook_quote":"","remedy":"","remedy_quote":"","contested_step":""},'
+              '"forecast_probability":0.0,"conditional_forecast":{"if_condition":"","question":"","deadline":""}}}.'
+            + ("\nCURRENT VARIANT PERCEPTION: " + json.dumps(_vp(candidate), ensure_ascii=False)[:3000] if _vp(candidate) else ""))
 
 
 def apply_repair(candidate: Mapping[str, Any], answer: Any, problems: Sequence[str]) -> dict[str, Any] | None:
@@ -863,6 +1068,7 @@ def apply_repair(candidate: Mapping[str, Any], answer: Any, problems: Sequence[s
                  "why_consensus_misses_it", "rival_hypothesis", "load_bearing_assumption", "case_id",
                  "disanalogy", "prior_relation")}
         fixed["mechanism_chain"] = chain[:6]
+        fixed.update(normalize_extras(perception))   # v13.32
         out["variant_perception"] = fixed
         meta["variant_perception"] = fixed
     meta["variant_repaired"] =  {"fixed": list(problems), "original_insight": _clean(candidate.get("insight") or candidate.get("text"))[:900]}

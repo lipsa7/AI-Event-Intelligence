@@ -93,3 +93,68 @@ def base_rate(cases: Sequence[Mapping[str, Any]], outcome_word: str) -> dict[str
     days = sorted(int(c["time_to_outcome_days"]) for c in rows if str(c.get("time_to_outcome_days") or "").isdigit())
     return {"cases": len(rows), "share": round(len(hits) / len(rows), 2),
             "median_days": days[len(days) // 2] if days else None}
+
+
+# ---------------------------------------------------------------- v13.32: mechanical outside view
+# Research report of 23 Nov (item 1, "a mechanical base rate from your own library"): Kahneman & Tversky's
+# reference-class forecasting - identify the class, build its outcome distribution, place the case in it and
+# regress the judgment toward the class average - and Green & Armstrong (2007): a mechanical rule over rated
+# analogies (similarity-weighted, 46%) beat the modal-outcome rule (40%) and unaided experts (32%). Computed
+# by code from recorded outcomes and durations; no model involved.
+def _days(case: Mapping[str, Any]) -> int | None:
+    raw = str(case.get("time_to_outcome_days") or "").strip()
+    return int(raw) if raw.isdigit() else None
+
+
+def outcome_class(case: Mapping[str, Any]) -> str:
+    """plaintiff / defendant / mixed / other, from the outcome's leading words."""
+    text = _clean(case.get("outcome")).casefold()
+    for name in ("plaintiff", "defendant", "mixed"):
+        if text.startswith(name):
+            return name
+    return "other" if text else ""
+
+
+def time_base_rate(cases: Sequence[Mapping[str, Any]], horizon_days: int = 365) -> dict[str, Any]:
+    """Share of cases whose recorded outcome came within horizon_days of the dated earlier step."""
+    days = sorted(d for d in (_days(c) for c in cases) if d is not None)
+    if not days:
+        return {"cases": 0, "horizon_days": horizon_days}
+    within = sum(1 for d in days if d <= horizon_days)
+    middle = len(days) // 2
+    median = days[middle] if len(days) % 2 else (days[middle - 1] + days[middle]) // 2
+    return {"cases": len(days), "horizon_days": horizon_days, "within": within,
+            "share": round(within / len(days), 2), "median_days": median}
+
+
+def outcome_mix(cases: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Similarity-weighted share of each outcome class among retrieved cases (Green & Armstrong's weighted
+    rule); unweighted when no similarity is recorded."""
+    rows = [(float(c.get("similarity") or 1.0), outcome_class(c)) for c in cases if outcome_class(c)]
+    total = sum(w for w, _ in rows)
+    if not rows or total <= 0:
+        return {"cases": 0}
+    mix: dict[str, float] = {}
+    for weight, name in rows:
+        mix[name] = mix.get(name, 0.0) + weight
+    return {"cases": len(rows), "shares": {k: round(v / total, 2) for k, v in sorted(mix.items(), key=lambda kv: -kv[1])}}
+
+
+def outside_view(retrieved: Sequence[Mapping[str, Any]], library: Sequence[Mapping[str, Any]] | None = None,
+                 horizon_days: int = 365) -> dict[str, Any]:
+    """The library's outside view for one story: time to a recorded outcome over the whole library and over
+    the retrieved cases, and the retrieved cases' similarity-weighted outcome mix. "text" is one prompt line."""
+    library = list(library if library is not None else load())
+    whole = time_base_rate(library, horizon_days)
+    near = time_base_rate(retrieved, horizon_days)
+    mix = outcome_mix(retrieved)
+    parts = []
+    if whole.get("cases"):
+        parts.append(f"in the case library {whole['within']} of {whole['cases']} cases reached a recorded outcome "
+                     f"within {horizon_days} days of the dated earlier step (median {whole['median_days']} days)")
+    if near.get("cases"):
+        parts.append(f"among the {near['cases']} most similar, {near['within']} did (median {near['median_days']} days)")
+    if mix.get("cases"):
+        parts.append("similarity-weighted outcomes of the most similar: "
+                     + ", ".join(f"{k} {round(v * 100)}%" for k, v in mix["shares"].items()))
+    return {"library": whole, "retrieved": near, "outcome_mix": mix, "text": "; ".join(parts)}

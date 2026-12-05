@@ -92,6 +92,13 @@ def _no_variant_view_in_tests(monkeypatch):
     monkeypatch.setenv("EVENT_INTELLIGENCE_SEMANTIC_NOVELTY", "0")
     # v13.31: older lens tests expect the four lenses; tests/test_v13_31_*.py turn the analytic moves on.
     monkeypatch.setenv("EVENT_INTELLIGENCE_ANALYTIC_MOVES", "0")
+    # v13.32: the analyst checks (analogy table, legal chain, forecast probability), the full write-up, novelty
+    # against news paragraphs and random angles need fields and calls the older fixtures do not have;
+    # tests/test_v13_32_analyst.py turns them on.
+    monkeypatch.setenv("EVENT_INTELLIGENCE_ANALYST_CHECKS", "0")
+    monkeypatch.setenv("EVENT_INTELLIGENCE_EXPANSION", "0")
+    monkeypatch.setenv("EVENT_INTELLIGENCE_NOVELTY_VS_NEWS", "0")
+    monkeypatch.setenv("EVENT_INTELLIGENCE_RANDOM_CONSTRAINTS", "0")
     from services import semantic_novelty
     semantic_novelty.reset()
 

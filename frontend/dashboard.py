@@ -3558,6 +3558,13 @@ def _render_insight_cards(
             )
 
             if isinstance(item, Mapping):
+                # v13.32 (research report of 23 Nov, item 5): the full write-up, every sentence verified
+                # against its sources; shown only when it exists - the checked short insight stays above.
+                _meta = item.get("metadata") if isinstance(item.get("metadata"), Mapping) else {}
+                full = str(item.get("analysis") or _meta.get("expanded_analysis") or "").strip()
+                if full:
+                    with st.expander("Full analysis (every sentence checked against its sources)"):
+                        st.markdown(full)
                 try:
                     render_proof_and_ratings(report, item, report_sections(report))
                 except Exception as error:   # never break the report view
@@ -4883,6 +4890,13 @@ VARIANT_NEEDS = {
     "case_not_in_library": "a past case from the curated library (it cited one from memory)",
     "no_disanalogy": "where its past case differs from this story",
     "forecast_scheduled_event": "a forecast of what a scheduled event decides, not whether it happens",
+    # v13.32 (research report of 23 Nov)
+    "analogy_table_incomplete": "at least two past cases from the library, each with what it shares and where it differs",
+    "no_contrast": "a sentence saying how this differs from its precedents (\"Unlike ..., ...\")",
+    "legal_chain_incomplete": "the legal mechanism: the statute, the remedy asked for, and the step a court must accept between them",
+    "legal_quote_not_in_source": "the statute and the remedy quoted word for word from a source",
+    "no_forecast_probability": "a probability for its forecast, starting from the outside view",
+    "no_prior_relation": "whether it extends, corrects or contradicts the app's earlier thesis",
 }
 
 
@@ -4901,7 +4915,11 @@ def variant_need(code: Any) -> str:
         return "a number from its own story (" + code.split(":", 1)[1] + " comes from a record about something else)"
     if code.startswith("call_horizon_"):
         days = code[len("call_horizon_"):].split("_")[0]
-        return f"a call due within a week to a year (its call is {days} days out)"
+        try:
+            from services.variant_view import MAX_HORIZON_DAYS as _max_days
+        except Exception:
+            _max_days = 180
+        return f"a call due within 7 to {_max_days} days (its call is {days} days out)"
     if code.startswith("thesis_") and code.endswith("_words"):
         return "a main claim of at most 25 words (it has " + code[len("thesis_"):-len("_words")] + ")"
     if code.startswith("premise_") and "_quote_" in code:

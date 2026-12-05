@@ -734,6 +734,15 @@ class StrategicInferenceModelTimeoutError(StrategicInferenceError):
 # ---------------------------------------------------------------------------
 
 
+
+def _variant_extras(value: Any) -> Dict[str, Any]:
+    try:
+        from services import variant_view
+        return variant_view.normalize_extras(value)
+    except Exception:
+        return {}
+
+
 def _clean(value: Any) -> str:
     if value is None:
         return ""
@@ -5195,7 +5204,7 @@ class StrategicInferenceAgent:
             '    "pattern_status":"established|emerging|insufficient|not_applicable",\n'
             '    "insight":"Three plain sentences: (1) the consequence with the concrete fact (date, delay, number, amount or named document) in it; (2) the mechanism; (3) what it means next, starting with Watch for or Forecast:. No theory labels.",\n'
             '    "novel_proposition":"What is newly inferred rather than merely explained?",\n'
-            '    "variant_perception":{"consensus_quote":"words copied exactly from one CONSENSUS line this departs from (empty if none listed)","overlooked_evidence_id":"the ONE evidence ID the consensus does not use","why_consensus_misses_it":"","mechanism_chain":[{"step":"fact -> step -> conclusion, one link","evidence_ids":[],"quote":"exact words of the cited record this link rests on"}],"rival_hypothesis":"the strongest other explanation","load_bearing_assumption":"the assumption that, if false, kills the thesis","case_id":"PAST CASE id if one is used","disanalogy":"how that case differs","prior_relation":"extends|corrects|contradicts: earlier thesis"},\n'
+            '    "variant_perception":{"consensus_quote":"words copied exactly from one CONSENSUS line this departs from (empty if none listed)","overlooked_evidence_id":"the ONE evidence ID the consensus does not use","why_consensus_misses_it":"","mechanism_chain":[{"step":"fact -> step -> conclusion, one link","evidence_ids":[],"quote":"exact words of the cited record this link rests on"}],"rival_hypothesis":"the strongest other explanation","load_bearing_assumption":"the assumption that, if false, kills the thesis","case_id":"PAST CASE id if one is used","disanalogy":"how that case differs","prior_relation":"extends|corrects|contradicts: earlier thesis","analogies":[{"case_id":"PAST CASE id","shared":"","disanalogy":"","similarity":0}],"contrast":"Unlike <case>, ...","legal_chain":{"hook":"statute or theory","hook_quote":"exact record words","remedy":"remedy asked for","remedy_quote":"exact record words","contested_step":"what a court must accept to get from hook to remedy"},"forecast_probability":0.0,"conditional_forecast":{"if_condition":"","question":"","deadline":""}},\n'
             '    "triggering_anomaly":"What contradiction, asymmetry, hidden constraint, sequence, missing expected fact or unresolved question triggered the insight?",\n'
             '    "insight_quality_check":{"is_merely_explanatory":false,"why_not_obvious":"Why an informed reader would not get this from headlines alone.","new_information_created":"What becomes visible only after combining evidence and mechanism."},\n'
             '    "actors":[{"name":"","actor_type":"company|customer|competitor|bank|investor|supplier|government|regulator|grid_operator|cloud_provider|industry_body|research_institution|other","event_ids":[],"evidence_ids":[]}],\n'
@@ -5411,11 +5420,13 @@ class StrategicInferenceAgent:
                                   "what_to_watch": [], "critical_unknowns": [], "_lens_calls": []}
         for lens in lenses:
             name = _clean(lens.get("name")) or "lens"
+            # v13.32 (research report of 23 Nov, free-tier priorities): the part every lens call of a story shares
+            # - story instruction, evidence, computed gaps, allowed IDs, contracts and schema - comes FIRST and
+            # identically, so the provider's prefix caching can reuse it (Gemini implicit caching bills cached
+            # tokens at a discount; usage logs "cached_tokens"); the lens task, which differs per call, comes last
+            # (long context first, task at the end, as both Google's and Anthropic's long-context guides advise).
             prompt = (
-                f"TASK: ONE candidate insight through the {name.upper()} lens.\n\n"
-                + _clean_block(lens.get("instruction"))
-                + ("\n\n" + contracts if contracts else "")
-                + "\n\nStory instruction (NOT evidence):\n"
+                "Story instruction (NOT evidence):\n"
                 + json.dumps(normalized_refinement, ensure_ascii=False, default=str)[:6000]
                 + "\n\nSUPPORTABLE EVIDENCE CLUSTERS:\n"
                 + json.dumps(support_clusters, ensure_ascii=False, separators=(",", ":"), default=str)
@@ -5425,9 +5436,12 @@ class StrategicInferenceAgent:
                 + "\n\nAllowed evidence IDs: " + json.dumps(selected_evidence_ids, ensure_ascii=False)
                 + "\nAllowed event IDs: " + json.dumps(_prompt_event_ids(digest, event_ids), ensure_ascii=False)
                 + "\nAllowed constraint IDs: " + json.dumps(list(constraint_ids)[:40], ensure_ascii=False)
-                + "\n\nReturn at most 1 candidate insight, written through this lens only; return none if the "
-                  "evidence does not support one. JSON only.\n\n"
-                + schema
+                + ("\n\n" + contracts if contracts else "")
+                + "\n\n" + schema
+                + f"\n\nTASK: ONE candidate insight through the {name.upper()} lens.\n\n"
+                + _clean_block(lens.get("instruction"))
+                + "\n\nReturn at most 1 candidate insight, written through this lens only, in the structure above; "
+                  "return none if the evidence does not support one. JSON only."
             )
             prompt = quote_first.apply_to_prompt(prompt)
             entry = {"lens": name, "prompt_characters": len(prompt)}
@@ -5479,7 +5493,9 @@ class StrategicInferenceAgent:
                 "rival_hypothesis": _clean(value.get("rival_hypothesis"))[:400],
                 "load_bearing_assumption": _clean(value.get("load_bearing_assumption"))[:400],
                 "case_id": _clean(value.get("case_id"))[:60], "disanalogy": _clean(value.get("disanalogy"))[:400],
-                "prior_relation": _clean(value.get("prior_relation"))[:400]}
+                "prior_relation": _clean(value.get("prior_relation"))[:400],
+                # v13.32: analogy table, contrast, legal chain, forecast probability, conditional forecast
+                **_variant_extras(value)}
 
     def _normalize_synthesis(
         self,

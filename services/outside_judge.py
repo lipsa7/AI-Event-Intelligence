@@ -272,8 +272,15 @@ def _groq_ask(prompt: str, post: Callable[..., Any], sleep: Callable[[float], An
         except Exception as error:
             errors.append(f"groq: unreadable reply ({type(error).__name__})")
             break
-        used = (data.get("usage") or {}).get("total_tokens") if isinstance(data, dict) else None
-        recent.append((now(), int(used) if isinstance(used, (int, float)) else estimate))
+        usage = (data.get("usage") or {}) if isinstance(data, dict) else {}
+        used = usage.get("total_tokens")
+        # v13.32 (research report of 23 Nov, free-tier priorities): Groq does not count cached prompt tokens
+        # toward the rate limits, so they are left out of the pacing count and totalled in stats().
+        cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens") if isinstance(
+            usage.get("prompt_tokens_details"), dict) else None
+        cached = int(cached) if isinstance(cached, (int, float)) else 0
+        _STATS["cached_tokens:" + lane] = int(_STATS.get("cached_tokens:" + lane, 0) or 0) + cached
+        recent.append((now(), max(0, int(used) - cached) if isinstance(used, (int, float)) else estimate))
         text = _strip_thinking(str(((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""))
         if text:
             _ok(lane)

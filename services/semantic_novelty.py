@@ -89,6 +89,18 @@ def reference_texts(view: Mapping[str, Any], earlier: Sequence[str] = ()) -> lis
     for text in earlier or []:
         if _clean(text):
             rows.append({"kind": "earlier insight", "text": _clean(text)[:600]})
+    # v13.32 (research report of 23 Nov, item 4): novelty is measured against the PUBLIC consensus - the story's
+    # own news and commentary paragraphs - not only against the consensus summary and sibling candidates; the
+    # reviewer's "familiar theme" complaint was distance from coverage (SciMON compares with prior literature).
+    # EVENT_INTELLIGENCE_NOVELTY_VS_NEWS=0 turns it off.
+    import os
+    if os.getenv("EVENT_INTELLIGENCE_NOVELTY_VS_NEWS", "1").strip() not in {"0", "false", "no"}:
+        seen = {r["text"].casefold()[:200] for r in rows}
+        for record in list(view.get("_records") or [])[:30]:
+            text = _clean(record.get("text") or record.get("source_excerpt")) if isinstance(record, Mapping) else ""
+            if len(text.split()) >= 12 and text.casefold()[:200] not in seen:
+                seen.add(text.casefold()[:200])
+                rows.append({"kind": "news", "text": text[:600]})
     return rows
 
 

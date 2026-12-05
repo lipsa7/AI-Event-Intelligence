@@ -17,6 +17,10 @@ Per candidate (each item 1 = met, 0 = not met, None = not checked):
   concise           thesis <= 25 words and the insight <= 300 words                        (Huang et al. 2014)
   not_restated      not close in meaning to the consensus, published analysis or earlier insights
   uncontradicted    no claim contradicted by the story's records
+  precedent         (only when >= 2 library cases were found) a two-sided analogy table and an "Unlike X"
+                    contrast (v13.32; Green & Armstrong 2007)
+v13.32 also maps the legal chain to `mechanism`, the forecast probability to `forecast` (ICD 203: calibrated
+uncertainty) and the relation to an earlier thesis to `not_restated` (ICD 203: change vs prior judgment).
 Per run: candidates, mean rubric score, share meeting every item, original insights released, drafts,
 the most common failing items, computed facts and consensus sources per story, past cases found.
 History is read from saved reports (nothing is written during a run).
@@ -32,7 +36,8 @@ from typing import Any, Iterable, Mapping, Sequence
 
 VERSION = "quality-scorecard-v1"
 ITEMS = ("grounded_quotes", "linked", "mechanism", "quantified", "alternatives", "forecast", "concise",
-         "not_restated", "uncontradicted")
+         "not_restated", "uncontradicted", "precedent")
+OPTIONAL_ITEMS = {"precedent"}   # scored only where they apply; absent otherwise (not None)
 THESIS_WORDS = 25
 INSIGHT_WORDS = 300
 # problem codes -> the rubric item they fail
@@ -48,6 +53,9 @@ CODE_ITEM = (
     ("case_not_in_library", "grounded_quotes"), ("no_disanalogy", "alternatives"), ("near_copy_of_existing", "not_restated"),
     ("too_close_to_existing", "not_restated"), ("restates_consensus", "not_restated"),
     ("consensus_not_quoted", "not_restated"), ("contradicted_by_source", "uncontradicted"),
+    ("analogy_table_incomplete", "precedent"), ("no_contrast", "precedent"),
+    ("legal_chain_incomplete", "mechanism"), ("legal_quote_not_in_source", "grounded_quotes"),
+    ("no_forecast_probability", "forecast"), ("no_prior_relation", "not_restated"),
 )
 
 
@@ -77,6 +85,8 @@ def score_problems(problems: Iterable[str], checked: Mapping[str, bool] | None =
     checked = dict(checked or {})
     row: dict[str, Any] = {}
     for item in ITEMS:
+        if item in OPTIONAL_ITEMS and item not in failed and not checked.get(item):
+            continue
         if item in failed:
             row[item] = 0
         elif checked.get(item, item not in {"forecast", "not_restated", "uncontradicted"}):
@@ -97,7 +107,8 @@ def score_candidate(meta: Mapping[str, Any], problems: Sequence[str], text: str)
     diag = _m(meta.get("variant_diagnosticity"))
     contradiction = _m(meta.get("contradiction_check"))
     checked = {"forecast": bool(diag.get("checked")), "not_restated": bool(novelty.get("checked")),
-               "uncontradicted": bool(contradiction.get("checked"))}
+               "uncontradicted": bool(contradiction.get("checked")),
+               "precedent": bool(_m(meta.get("analyst_applicable")).get("precedent"))}
     return score_problems(problems, checked, text)
 
 

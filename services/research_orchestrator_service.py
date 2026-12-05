@@ -18324,6 +18324,9 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
             service = _sn._service()
             story_text = " ".join(list(labels) + [_clean(_as_mapping(r).get("text"))[:400] for r in rows[:12]])
             view["cases"] = case_library.retrieve(story_text, embed=service.similarities if service else None)
+            # v13.32 (report of 23 Nov, item 1): the library's mechanical outside view - time to a recorded
+            # outcome over the whole library and the retrieved cases, and their similarity-weighted outcomes.
+            view["library_outside_view"] = case_library.outside_view(view["cases"])
         except Exception as error:
             logger.info("case library failed: %s", type(error).__name__)
             view["cases"] = []
@@ -18381,6 +18384,7 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
             "analysis_found": len(analysis), "analysis_by_angle": dict(Counter(_clean(a.get("angle")) for a in analysis)),
             "fact_rows": len(view.get("fact_rows") or []), "computed_facts": len(view.get("computed_facts") or []),
             "past_cases": [c.get("case_id") for c in view.get("cases") or []],
+            "library_outside_view": _as_mapping(view.get("library_outside_view")).get("text", ""),
             "earlier_theses": len(view.get("earlier_theses") or []),
             "enough": view.get("enough"),
             "primary_data": receipt, "primary_records": len(new_records),
@@ -18401,8 +18405,14 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
             # signals, one move per call - the four lenses are four of them.
             from services import analytic_moves
             moves = analytic_moves.select(view or {}, (view or {}).get("_records") or [])
-            return [{"name": move, "instruction": variant_view.move_instruction(view or {}, move, fact_ids)}
-                    for move in moves]
+            out = [{"name": move, "instruction": variant_view.move_instruction(view or {}, move, fact_ids)}
+                   for move in moves]
+            if variant_view.contrarian_on() and (view or {}).get("claims"):
+                # v13.32 (report of 23 Nov, item 4): a contrarian variant of each move - one more call per move.
+                out += [{"name": move + "_contrarian",
+                         "instruction": variant_view.move_instruction(view or {}, move, fact_ids)
+                         + variant_view.CONTRARIAN_RULES} for move in moves]
+            return out
         return [{"name": name, "instruction": variant_view.lens_instruction(view or {}, name, fact_ids)}
                 for name, _ in variant_view.LENSES]
 
@@ -18493,6 +18503,11 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
         # v13.29.1: the repair is told to copy a CONSENSUS line word for word, so it must be shown them.
         repair_lines = [f"CONSENSUS[{n}] ({_clean(_as_mapping(c).get('source'))}): {_clean(_as_mapping(c).get('claim'))}"
                         for n, c in enumerate(view.get("claims") or [], start=1) if isinstance(c, Mapping)] + lines
+        # v13.32: a repair asked for the analogy table or the contrast must see the library cases it may use.
+        repair_lines = [f"PAST CASE [{_clean(_as_mapping(c).get('case_id'))}] {_clean(_as_mapping(c).get('name'))} "
+                        f"({_clean(_as_mapping(c).get('jurisdiction'))}, {_clean(_as_mapping(c).get('year'))}): "
+                        f"{_clean(_as_mapping(c).get('key_holding'))[:240]} Outcome: {_clean(_as_mapping(c).get('outcome'))}"
+                        for c in view.get("cases") or []] + repair_lines
 
         # v13.29: EVENT_INTELLIGENCE_VARIANT_PERCEPTION=0 turns the P1/P2/P4 checks off (tests that predate them).
         perception_on = os.getenv("EVENT_INTELLIGENCE_VARIANT_PERCEPTION", "1").strip() not in {"0", "false", "no"}
@@ -18507,7 +18522,9 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
             # v13.29: + the variant perception checked by code (research report of 22 Nov, P1 and P4).
             return (variant_view.structure_problems(candidate) + variant_view.plain_language_problems(candidate)
                     + variant_view.call_problems(candidate) + variant_view.number_problems(candidate, records)
-                    + (variant_view.perception_problems(candidate, view, records) if perception_on else []))
+                    + (variant_view.perception_problems(candidate, view, records) if perception_on else [])
+                    # v13.32: analogy table, legal chain, forecast probability, prior relation (report of 23 Nov)
+                    + (variant_view.analyst_problems(candidate, view, records) if perception_on else []))
 
         # v13.29 (report P2, P4): forecast diagnosticity from every outside judge available (Groq's reasoning
         # model and the local model - different vendors; never Gemini on its own thesis), and the load-bearing
@@ -18523,7 +18540,8 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
         def forecast_problems(candidate: Mapping[str, Any]) -> tuple[list[str], dict[str, Any]]:
             if not diag_asks:
                 return [], {"checked": False, "reason": "no_outside_judge"}
-            result = variant_view.diagnosticity(candidate, diag_asks)
+            result = variant_view.diagnosticity(candidate, diag_asks, outside_text=_clean(
+                _as_mapping(view.get("library_outside_view")).get("text")))
             problems = list(result.get("problems") or [])
             if outside_judge.available_simple():
                 decorative = variant_view.number_is_decorative(candidate, outside_judge.ask_simple)
@@ -18636,6 +18654,8 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                     problems.append("contradicted_by_source")
             meta["variant_structure"] = problems or (["ok", "premortem_risk_in_evidence"] if premortem_risk else ["ok"])
             meta["variant_consensus"] = _clean(view.get("consensus"))[:500]
+            meta["analyst_applicable"] = {"precedent": bool(perception_on and variant_view.analyst_checks_on()
+                                                            and len(view.get("cases") or []) >= 2)}
             meta["rubric"] = quality_scorecard.score_candidate(meta, problems, _clean(item.get("insight") or item.get("text")))
             item["metadata"] = meta
             (dropped if problems else downgraded if premortem_risk else kept).append(item)
@@ -18680,6 +18700,27 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                                       "rubric": _as_mapping(i.get("metadata")).get("rubric")}
                                      for i in ranked[self.VARIANT_KEEP:]]
         entry["variant_kept"] = len(ranked[: self.VARIANT_KEEP])
+        # v13.32 (report of 23 Nov, item 5): the full write-up - only for candidates that passed every check, only
+        # from their checked parts and sources, every sentence verified by the outside judge (never Gemini).
+        # Shown beside the insight; it never replaces the checked text and never blocks anything.
+        if (os.getenv("EVENT_INTELLIGENCE_EXPANSION", "1").strip() not in {"0", "false", "no"}
+                and perception_on and outside_judge.available_simple()):
+            from services import expansion
+            for item in ranked[: self.VARIANT_KEEP]:
+                if list(_as_mapping(item.get("metadata")).get("variant_structure") or []) != ["ok"]:
+                    continue   # passed every check (not a downgraded or passed-on-with-problems candidate)
+                try:
+                    written = expansion.expand(item, view, records, write=self._ask_briefing_model,
+                                               verify=outside_judge.ask_simple)
+                except Exception as error:
+                    written = {"checked": False, "reason": "failed:" + type(error).__name__}
+                meta = dict(_as_mapping(item.get("metadata")))
+                meta["expansion"] = {k: v for k, v in written.items() if k != "text"}
+                item["metadata"] = meta
+                if written.get("text"):
+                    item["analysis"] = written["text"]
+                    meta["expanded_analysis"] = written["text"]
+            entry["expanded"] = sum(1 for i in ranked[: self.VARIANT_KEEP] if i.get("analysis"))
         self.__dict__.setdefault("_run_kept_texts", []).extend(
             _clean(i.get("insight") or i.get("text")) for i in ranked[: self.VARIANT_KEEP])
         return [dict(k) for k in ranked[: self.VARIANT_KEEP]]
@@ -18843,9 +18884,13 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                                       "variant_diagnosticity")).items() if k != "answers"},
                                   "overlooked_fact": _as_mapping(i.get("variant_perception") or _as_mapping(
                                       i.get("metadata")).get("variant_perception")).get("overlooked_evidence_id"),
-                                  "rubric": _as_mapping(i.get("metadata")).get("rubric")}
+                                  "rubric": _as_mapping(i.get("metadata")).get("rubric"),
+                                  # v13.32: the full write-up and how much of it survived verification
+                                  "analysis": _clean(i.get("analysis"))[:2400],
+                                  "expansion": _as_mapping(i.get("metadata")).get("expansion")}
                                  for i in found]
                 entry["computed_facts"] = len(view.get("computed_facts") or [])
+                entry["library_outside_view"] = _clean(_as_mapping(view.get("library_outside_view")).get("text"))
                 entry["consensus_sources"] = len(view.get("analysis") or [])
                 entry["past_cases"] = len(view.get("cases") or [])
                 entry["result"] = "candidate" if found else "no_candidate"
