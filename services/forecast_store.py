@@ -73,7 +73,22 @@ class ForecastStore:
                 probability = round((k + 1) / (n + 2), 3)
                 numeric_basis = (f"Base rate: {k} of {n} comparable past cases had this outcome; starting "
                                  f"probability (k+1)/(n+2) = {probability:.0%}, computed by the app, not adjusted.")
+        # v13.33: a variant view card's probability is the average of several forecasts from different models
+        # (services/forecast_card.py); it is used when the card has one, and the simple base-rate forecast is
+        # stored beside it so tools/forecast_scorecard.py can compare the two Brier scores.
+        card = meta.get("forecast_card") if isinstance(meta.get("forecast_card"), Mapping) else {}
+        card_p = card.get("probability")
+        extra: dict[str, Any] = {}
+        if isinstance(card_p, (float, int)) and not isinstance(card_p, bool) and 0 < card_p < 1:
+            probability = float(card_p)
+            numeric_basis = (f"Average of {card.get('n')} forecasts by {', '.join(card.get('models') or [])} "
+                             f"(log-odds mean, extremized; spread {card.get('spread')}).")
+            base = card.get("baseline_probability")
+            extra = {"baseline_probability": base if isinstance(base, (float, int)) and not isinstance(base, bool) else None,
+                     "baseline_source": card.get("baseline_source"), "released": bool(meta.get("card_released")),
+                     "card": "forecast-card"}
         return {
+            **extra,
             "question": str(raw.get("question") or "").strip(),
             "deadline": str(raw.get("deadline") or "").strip(),
             "resolution_criteria": str(raw.get("resolution_criteria") or "").strip(),

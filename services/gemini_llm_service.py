@@ -1055,6 +1055,7 @@ class GeminiLLMService:
             int
         ] = None,
         response_format: Any = None,
+        response_schema: Optional[Mapping[str, Any]] = None,
         keep_alive: Any = None,
         metadata: Optional[
             Mapping[
@@ -1118,6 +1119,12 @@ class GeminiLLMService:
                 == "json_object"
             )
 
+        # v13.37 (services/replay_cache.py): record every answer, or replay it with no API call.
+        from services import replay_cache as _replay
+        _replay_key = _replay.key("gemini", chosen_model, system_prompt, user_text, wants_json)
+        if _replay.mode() == "replay":
+            return _replay.get("gemini", _replay_key)
+
         config_kwargs: Dict[
             str,
             Any,
@@ -1136,6 +1143,13 @@ class GeminiLLMService:
             config_kwargs[
                 "response_mime_type"
             ] = "application/json"
+            # v13.37 (research report of 6 Dec, section 1a: provider-enforced schemas lifted Gemini-2.5-Flash's
+            # valid-JSON rate from 0.860 to 0.956 in the Structured Output Benchmark): a caller may pass the JSON
+            # schema of the answer; it is enforced by Gemini (response_json_schema), else ignored.
+            if isinstance(response_schema, Mapping) and response_schema:
+                fields = getattr(self._types.GenerateContentConfig, "model_fields", {}) or {}
+                if "response_json_schema" in fields:
+                    config_kwargs["response_json_schema"] = dict(response_schema)
 
         #
         # CRITICAL GEMINI 3.x FIX
@@ -1622,6 +1636,8 @@ class GeminiLLMService:
             self.last_request_metadata,
         )
         record_usage(chosen_model, self.last_request_metadata.get("usage"))
+        if _replay.mode() == "record":
+            _replay.put("gemini", _replay_key, content, user_text)
 
         return content
 

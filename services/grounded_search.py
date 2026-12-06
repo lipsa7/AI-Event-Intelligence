@@ -85,6 +85,24 @@ def is_article_source(result: Mapping[str, Any]) -> bool:
     return title not in NON_ARTICLE_NAMES
 
 
+def _blind_suffix() -> str:
+    """v13.35 (services/blind_mode.py): in a blind run, every grounded prompt asks for sources up to the as-of
+    date and names the blocked sites."""
+    try:
+        from services import blind_mode
+        return blind_mode.prompt_suffix()
+    except Exception:
+        return ""
+
+
+def _blind_filter(rows: list) -> list:
+    try:
+        from services import blind_mode
+        return blind_mode.filter_rows(rows)
+    except Exception:
+        return rows
+
+
 class GeminiGroundedSearch:
     """search(query, from_date=, to_date=, max_results=) -> {"results": [...], "provider_stats": {...}}"""
 
@@ -118,12 +136,23 @@ class GeminiGroundedSearch:
             "Search the web for news articles, official documents or regulator pages about: "
             f"{query}.{window} List the most relevant sources with one line each on what they report. "
             "Do not answer from memory."
-        )
+        ) + _blind_suffix()
 
     DEFAULT_TIMEOUT_SECONDS = 30.0
 
     def search(self, query: str, *, max_results: int = 4, from_date: str = "", to_date: str = "",
                timeout_seconds: float | None = None, **_: Any) -> dict[str, Any]:
+        """v13.37: recorded or replayed (services/replay_cache.py)."""
+        from services import replay_cache
+        if replay_cache.mode():
+            k = replay_cache.key("grounded-search", self.model_name, query, max_results, from_date, to_date, _blind_suffix())
+            return replay_cache.wrap("grounded", k, lambda: self._search_live(query, max_results=max_results,
+                                     from_date=from_date, to_date=to_date, timeout_seconds=timeout_seconds), query)
+        return self._search_live(query, max_results=max_results, from_date=from_date, to_date=to_date,
+                                 timeout_seconds=timeout_seconds)
+
+    def _search_live(self, query: str, *, max_results: int = 4, from_date: str = "", to_date: str = "",
+                     timeout_seconds: float | None = None, **_: Any) -> dict[str, Any]:
         query = _clean(query)
         if not query or not self.available:
             status = "disabled" if self.calls >= self.max_calls else "unavailable"
@@ -171,7 +200,8 @@ class GeminiGroundedSearch:
             logger.warning("Grounded search failed: %s", type(error).__name__)
             return {"results": [], "provider_stats": {"gemini_search": {
                 "status": "failed", "outcome": "FAILED", "error": type(error).__name__}}}
-        results = [r for r in self.links(response) if is_article_source(r)][: max(1, int(max_results or 4))]
+        results = [r for r in self.links(response) if is_article_source(r)]
+        results = _blind_filter(results)[: max(1, int(max_results or 4))]   # v13.35: blind runs
         executed = self.executed_queries(response)
         self.web_search_queries.extend(executed)
         return {"results": results, "provider_stats": {"gemini_search": {
@@ -196,31 +226,140 @@ class GeminiGroundedSearch:
         return output
 
     @staticmethod
-    def links(response: Any) -> list[dict[str, Any]]:
-        """Source links from groundingMetadata, in order, without duplicates."""
-        output: list[dict[str, Any]] = []
-        seen: set[str] = set()
+    def _get(obj: Any, *names: str) -> Any:
+        for name in names:
+            value = obj.get(name) if isinstance(obj, Mapping) else getattr(obj, name, None)
+            if value is not None:
+                return value
+        return None
 
-        def get(obj: Any, *names: str) -> Any:
-            for name in names:
-                value = obj.get(name) if isinstance(obj, Mapping) else getattr(obj, name, None)
-                if value is not None:
-                    return value
-            return None
-
+    @classmethod
+    def supports(cls, response: Any) -> list[dict[str, Any]]:
+        """v13.32.2: groundingSupports - each segment of the model's answer with the indices of the web chunks
+        Google says support it."""
+        get = cls._get
+        out: list[dict[str, Any]] = []
         for candidate in get(response, "candidates") or []:
             metadata = get(candidate, "grounding_metadata", "groundingMetadata")
-            for chunk in get(metadata, "grounding_chunks", "groundingChunks") or [] if metadata else []:
+            for support in (get(metadata, "grounding_supports", "groundingSupports") or []) if metadata else []:
+                segment = get(support, "segment")
+                text = _clean(get(segment, "text")) if segment is not None else ""
+                indices = [int(i) for i in (get(support, "grounding_chunk_indices", "groundingChunkIndices") or [])
+                           if str(i).isdigit()]
+                if text and indices:
+                    out.append({"text": text, "chunks": indices})
+        return out
+
+    @classmethod
+    def answer_text(cls, response: Any) -> str:
+        text = getattr(response, "text", None) if not isinstance(response, Mapping) else response.get("text")
+        if isinstance(text, str) and text.strip():
+            return text
+        parts = []
+        for candidate in cls._get(response, "candidates") or []:
+            content = cls._get(candidate, "content")
+            for part in (cls._get(content, "parts") or []) if content is not None else []:
+                value = cls._get(part, "text")
+                if isinstance(value, str):
+                    parts.append(value)
+        return "\n".join(parts)
+
+    @classmethod
+    def chunks(cls, response: Any) -> list[dict[str, str]]:
+        """Every grounding chunk in index order (duplicates kept, so support indices line up)."""
+        get = cls._get
+        out: list[dict[str, str]] = []
+        for candidate in get(response, "candidates") or []:
+            metadata = get(candidate, "grounding_metadata", "groundingMetadata")
+            for chunk in (get(metadata, "grounding_chunks", "groundingChunks") or []) if metadata else []:
                 web = get(chunk, "web")
-                url = _clean(get(web, "uri")) if web else ""
-                if not url.startswith(("http://", "https://")) or url in seen:
-                    continue
-                seen.add(url)
-                output.append({
-                    "url": url, "title": _clean(get(web, "title")), "published_at": "",
-                    "provider": "gemini_search", "rank": len(output) + 1,
-                })
+                out.append({"url": _clean(get(web, "uri")) if web else "", "title": _clean(get(web, "title")) if web else ""})
+        return out
+
+    @classmethod
+    def links(cls, response: Any) -> list[dict[str, Any]]:
+        """Source links from groundingMetadata, in order, without duplicates.
+
+        v13.32.2: each link also carries ``snippet`` - the sentences of the search model's answer that Google's
+        grounding ties to that source. Without it a link was only a redirect URL and a site name ("omm.com"), so
+        the consensus map's "published analysis" (CONS-n) gave the model nothing to read: on 23 Nov the
+        "12 consensus sources per story" were 12 site names, and a law firm's analysis of the same lawsuit was
+        invisible to the novelty checks."""
+        output: list[dict[str, Any]] = []
+        by_url: dict[str, dict[str, Any]] = {}
+        index_to_url: dict[int, str] = {}
+        for index, chunk in enumerate(cls.chunks(response)):
+            url = chunk["url"]
+            if not url.startswith(("http://", "https://")):
+                continue
+            index_to_url[index] = url
+            if url in by_url:
+                continue
+            entry = {"url": url, "title": chunk["title"], "published_at": "",
+                     "provider": "gemini_search", "rank": len(output) + 1}
+            by_url[url] = entry
+            output.append(entry)
+        texts: dict[str, list[str]] = {}
+        for support in cls.supports(response):
+            for index in support["chunks"]:
+                url = index_to_url.get(index)
+                if url and support["text"] not in texts.setdefault(url, []):
+                    texts[url].append(support["text"])
+        for url, entry in by_url.items():
+            if texts.get(url):
+                entry["snippet"] = " ".join(texts[url])[:500]
         return output
+
+    def answer(self, prompt: str, *, timeout_seconds: float | None = None) -> dict[str, Any]:
+        """v13.37: recorded or replayed (services/replay_cache.py)."""
+        from services import replay_cache
+        if replay_cache.mode():
+            k = replay_cache.key("grounded-answer", self.model_name, prompt, _blind_suffix())
+            return replay_cache.wrap("grounded", k, lambda: self._answer_live(prompt, timeout_seconds=timeout_seconds), prompt)
+        return self._answer_live(prompt, timeout_seconds=timeout_seconds)
+
+    def _answer_live(self, prompt: str, *, timeout_seconds: float | None = None) -> dict[str, Any]:
+        """v13.32.2: a free-form grounded question (the story timeline). Returns the answer text, each supported
+        segment with its sources, and the links. Counts toward the same call budget as search()."""
+        prompt = _clean(prompt)
+        if not prompt or not self.available:
+            return {"text": "", "supported": [], "links": [], "status": "unavailable"}
+        prompt += _blind_suffix()   # v13.35: blind runs - as-of date and blocked sites
+        self.calls += 1
+        timeout = float(timeout_seconds or self.DEFAULT_TIMEOUT_SECONDS * 2)
+        try:
+            config_kwargs: dict[str, Any] = {"tools": [self.types.Tool(google_search=self.types.GoogleSearch())],
+                                             "temperature": 0.0}
+            http_options = getattr(self.types, "HttpOptions", None)
+            if http_options is not None:
+                config_kwargs["http_options"] = http_options(timeout=max(1, int(timeout * 1000)))
+            config = self.types.GenerateContentConfig(**config_kwargs)
+            from services.gemini_llm_service import consume_call
+            consume_call()
+            pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+            future = pool.submit(self.client.models.generate_content, model=self.model_name, contents=prompt,
+                                 config=config)
+            try:
+                response = future.result(timeout=timeout)
+            finally:
+                pool.shutdown(wait=False)
+        except Exception as error:
+            self.failures.append(type(error).__name__)
+            logger.warning("Grounded answer failed: %s", type(error).__name__)
+            return {"text": "", "supported": [], "links": [], "status": "failed:" + type(error).__name__}
+        chunk_list = self.chunks(response)
+        supported = []
+        for support in self.supports(response):
+            sources = [chunk_list[i] for i in support["chunks"] if 0 <= i < len(chunk_list) and chunk_list[i]["url"]]
+            if sources:
+                supported.append({"text": support["text"], "sources": sources})
+        out = {"text": self.answer_text(response), "supported": supported, "links": self.links(response),
+               "status": "ok"}
+        try:   # v13.35: a blind run never sees a line whose only sources are blocked
+            from services import blind_mode
+            return blind_mode.filter_grounded(out)
+        except Exception:
+            return out
 
 
 class CombinedSearch:
@@ -274,4 +413,4 @@ class CombinedSearch:
             stats.update(extra.get("provider_stats") or {})
             known = {_clean(item.get("url")) for item in results}
             results.extend(item for item in extra.get("results") or [] if _clean(item.get("url")) not in known)
-        return {"results": results, "provider_stats": stats}
+        return {"results": _blind_filter(results), "provider_stats": stats}   # v13.35: blind runs

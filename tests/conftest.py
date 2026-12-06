@@ -97,7 +97,23 @@ def _no_variant_view_in_tests(monkeypatch):
     # tests/test_v13_32_analyst.py turns them on.
     monkeypatch.setenv("EVENT_INTELLIGENCE_ANALYST_CHECKS", "0")
     monkeypatch.setenv("EVENT_INTELLIGENCE_EXPANSION", "0")
+    monkeypatch.setenv("EVENT_INTELLIGENCE_STORY_TIMELINE", "0")   # v13.32.2: no grounded timeline calls in older tests
     monkeypatch.setenv("EVENT_INTELLIGENCE_NOVELTY_VS_NEWS", "0")
+    monkeypatch.setenv("EVENT_INTELLIGENCE_FILINGS", "0")         # v13.33: no document downloads in older tests
+    monkeypatch.setenv("EVENT_INTELLIGENCE_FORECAST_CARD", "0")   # v13.33: no forecast samples in older tests
+    monkeypatch.setenv("EVENT_INTELLIGENCE_LEGAL_CONTEXT", "0")   # v13.34: no grounded context calls in older tests
+    monkeypatch.setenv("EVENT_INTELLIGENCE_CLAUSE_FINDINGS", "0")
+    monkeypatch.setenv("EVENT_INTELLIGENCE_LEARNED_MOVES", "0")   # v13.35: the owner's learned moves never change tests
+    monkeypatch.setenv("EVENT_INTELLIGENCE_BLIND", "0")
+    monkeypatch.setenv("EVENT_INTELLIGENCE_PREDICTABILITY", "0")    # v13.36: no prediction calls in older tests
+    monkeypatch.setenv("EVENT_INTELLIGENCE_VERIFY_GROUNDED", "0")   # v13.36: no page fetches in older tests
+    monkeypatch.setenv("EVENT_INTELLIGENCE_MARKET_PRIOR", "0")      # v13.36: no market searches in older tests
+    monkeypatch.setenv("EVENT_INTELLIGENCE_KALSHI", "0")            # v13.37
+    monkeypatch.setenv("EVENT_INTELLIGENCE_VERIFY_JUDGE", "0")      # v13.37: no support judge on fetched pages
+    monkeypatch.setenv("EVENT_INTELLIGENCE_TWO_STEP", "0")
+    monkeypatch.setenv("EVENT_INTELLIGENCE_SOURCE_TIERS", "0")       # v13.37: older fixtures have no primary records
+    monkeypatch.setenv("EVENT_INTELLIGENCE_CONTRACTS", "0")          # v13.37: older fixtures' dates predate the horizon
+    monkeypatch.setenv("EVENT_INTELLIGENCE_NUMBER_PROVENANCE", "0")
     monkeypatch.setenv("EVENT_INTELLIGENCE_RANDOM_CONSTRAINTS", "0")
     from services import semantic_novelty
     semantic_novelty.reset()

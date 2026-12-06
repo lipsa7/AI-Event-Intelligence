@@ -72,6 +72,20 @@ def _clean_block(value: Any) -> str:
     return "\n".join(_clean(line) for line in str(value or "").splitlines() if _clean(line))
 
 
+# v13.34 (expert comparison of 6 Dec: Cloud Security Alliance scored 7 by writing for a named reader with actions;
+# research report of 6 Dec: narrow to one reader and one decision). EVENT_INTELLIGENCE_READER sets the reader.
+DEFAULT_READER = ("a compliance or legal lead at a company that builds products on frontier AI models, deciding "
+                  "whether to change product safety claims, age checks, vendor contracts or model-version plans")
+
+
+def reader() -> str:
+    return _clean(os.getenv("EVENT_INTELLIGENCE_READER", "")) or DEFAULT_READER
+
+
+def reader_block() -> str:
+    return ("READER: write for " + reader() + ". Say what the insight changes for that reader's decision, and by when.")
+
+
 def _mapping(value: Any) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
 
@@ -111,11 +125,12 @@ def consensus_prompt(labels: Sequence[str], records: Sequence[Mapping[str, Any]]
         if text:
             kind = "published analysis" if _clean(record.get("gap_type")).startswith("commentary") else "report"
             lines.append(f"[{_clean(record.get('evidence_id'))}] ({kind}) {text}")
-    for n, item in enumerate(list(analysis)[:16], start=1):
-        text = _clean(item.get("snippet") or item.get("title"))[:260]
+    for n, item in enumerate(list(analysis)[:20], start=1):
+        text = _clean(item.get("snippet") or item.get("title"))[:400]
         if text:
             kind = {"official": "agency or official statement", "filing": "company filing", "think_tank": "think tank",
-                    "market": "prediction market"}.get(_clean(item.get("angle")), "published analysis")
+                    "market": "prediction market", "expert": "law firm or legal expert analysis",
+                    "policy": "policy analysis"}.get(_clean(item.get("angle")), "published analysis")
             lines.append(f"[CONS-{n}] ({kind}, {_clean(item.get('url'))[:90]}) {text}")
     return (
         "Developments: " + " | ".join(labels) + "\n\nSources:\n" + "\n".join(lines)
@@ -143,7 +158,7 @@ def consensus(labels: Sequence[str], records: Sequence[Mapping[str, Any]], ask: 
                            "date": _clean(row.get("date"))[:20], "independent_sources": len(sources)})
     claims = sorted(claims, key=lambda c: -c.get("independent_sources", 1))[:5]   # v13.30: most widely held first
     terms = data.get("search_terms") if isinstance(data.get("search_terms"), Mapping) else {}
-    analysis_urls = {f"CONS-{n}": _clean(item.get("url")) for n, item in enumerate(list(analysis)[:16], start=1)}
+    analysis_urls = {f"CONS-{n}": _clean(item.get("url")) for n, item in enumerate(list(analysis)[:20], start=1)}
     for claim in claims:
         if claim["source"] in analysis_urls:
             claim["url"] = analysis_urls[claim["source"]]
@@ -224,6 +239,14 @@ def lens_instruction(view: Mapping[str, Any], lens: str, fact_ids: Sequence[str]
           "sentence of the insight: the thesis in at most " + str(THESIS_MAX_WORDS) + " plain words, no coined labels "
           "(\"structural asymmetry\", \"blind spot\", \"paradigm\")." + base_rate_line(view)
         + (VARIANT_PERCEPTION_RULES if listed else VARIANT_PERCEPTION_RULES_NO_CONSENSUS)
+        + "\n\n" + reader_block()
+        + ("\n\n" + _clean_block(view.get("filings_block")) if view and view.get("filings_block") else "")
+        + ("\n\n" + _clean_block(view.get("findings_block")) if view and view.get("findings_block") else "")
+        + ("\n\n" + _clean_block(view.get("procedure_block")) if view and view.get("procedure_block") else "")
+        + ("\n\n" + _clean_block(view.get("statute_block")) if view and view.get("statute_block") else "")
+        + ("\n\n" + _clean_block(view.get("parallel_block")) if view and view.get("parallel_block") else "")
+        + ("\n\n" + _clean_block(view.get("actor_block")) if view and view.get("actor_block") else "")
+        + ("\n\n" + _clean_block(view.get("timeline_block")) if view and view.get("timeline_block") else "")
         + ("\n\n" + _clean_block(view.get("fact_table_block")) if view and view.get("fact_table_block") else "")
     )
 
@@ -303,7 +326,10 @@ CONTRARIAN_RULES = (
 
 
 def contrarian_on() -> bool:
-    return os.getenv("EVENT_INTELLIGENCE_CONTRARIAN", "1").strip() not in {"0", "false", "no"}
+    # v13.33: off by default (owner's plan of 6 Dec, item 5; research report of 6 Dec: more candidates and more
+    # judges do not raise quality). EVENT_INTELLIGENCE_CONTRARIAN=1 turns it back on while error analysis
+    # (tools/error_analysis.py) shows whether it helps.
+    return os.getenv("EVENT_INTELLIGENCE_CONTRARIAN", "0").strip() in {"1", "true", "yes"}
 
 
 def random_constraint(seed: str = "") -> str:
@@ -441,6 +467,14 @@ def move_instruction(view: Mapping[str, Any], move: str, fact_ids: Sequence[str]
               ("WHAT INFORMED READERS ALREADY BELIEVE (do not restate it):\n" + listed) if listed else "",
               analytic_moves.cases_block((view or {}).get("cases") or []),
               analytic_moves.earlier_block((view or {}).get("earlier_theses") or []),
+              reader_block(),                                       # v13.34: one reader, one decision
+              _clean_block((view or {}).get("filings_block")),     # v13.33: the court documents themselves
+              _clean_block((view or {}).get("findings_block")),    # v13.34: one reasoning step per clause
+              _clean_block((view or {}).get("procedure_block")),   # v13.33: who decides, by what test
+              _clean_block((view or {}).get("statute_block")),     # v13.34: what the statutes say
+              _clean_block((view or {}).get("parallel_block")),    # v13.34: parallel cases side by side
+              _clean_block((view or {}).get("actor_block")),       # v13.34: who is acting and why
+              _clean_block((view or {}).get("timeline_block")),   # v13.32.2: story so far
               _clean_block((view or {}).get("fact_table_block"))]
     return ("\n\n".join(b for b in blocks if b)
             + "\n\nGOAL: one insight a demanding editor of a paid analysis publication would run - something these "
@@ -676,7 +710,8 @@ def diagnosticity_prompt(candidate: Mapping[str, Any], outside_text: str = "") -
     contract = _mapping(candidate.get("forecast_contract")) or _mapping(
         _mapping(candidate.get("metadata")).get("forecast_contract"))
     return ("You are a forecaster. Give three probabilities for the FORECAST.\n"
-            "1. p_outside_view: from base rates of comparable events only, ignoring the THESIS.\n"
+            "1. p_outside_view: from base rates of comparable events only, ignoring the THESIS; start from what "
+            "happens if nobody acts before the deadline (most such questions resolve NO).\n"
             "2. p_if_thesis_true: if the THESIS is right.\n3. p_if_thesis_false: if the THESIS is wrong.\n"
             + base_rates.prompt_block()
             + ("\nCASE LIBRARY OUTSIDE VIEW (computed from recorded outcomes; start p_outside_view here): "
@@ -973,6 +1008,14 @@ NEEDS_TEXT = {
     "number_decorative": "the conclusion holds without its number - use a number the mechanism depends on, or none",
     "too_close_to_existing": "say something the closest existing statements (listed below) do not",
     "near_copy_of_existing": "it is nearly a copy of something already said; find the step it does not state",
+    "no_primary_authority": ("rest at least one step of the mechanism chain on a primary authority: a FILING, an "
+                             "official STATUTE text or the issuer's own record, not news or commentary"),
+    "analysis_as_fact": "do not rest a step on a law-firm or policy analysis; cite the filing or statute it describes",
+    "cites_unknown_record": "cite only evidence IDs that appear in this story's records",
+    "deadline_beyond_horizon": "move the forecast deadline inside the allowed horizon",
+    "story_inputs_degraded": "this story's inputs came back empty (filings not read or no consensus); it cannot be released",
+    "model_predictable": ("other models write nearly this from the headline alone; build on a fact only the documents "
+                          "give (a clause, a computed gap, a past case's outcome) that the obvious reading misses"),
     "case_not_in_library": "use a case from PAST CASES by its ID, or none - not a case from memory",
     "no_disanalogy": "say in variant_perception.disanalogy where the past case differs from this one",
     "forecast_scheduled_event": ("the forecast asks whether a scheduled event happens on schedule; forecast what "

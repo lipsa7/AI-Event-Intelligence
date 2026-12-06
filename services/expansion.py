@@ -132,6 +132,22 @@ def verify_prompt(sentence: str, cited: Sequence[Mapping[str, str]]) -> str:
             + "\nSENTENCE: " + sentence + '\nReturn JSON {"supported": true|false, "unsupported_part": ""}.')
 
 
+_FIGURE = re.compile(r"\d[\d,]*(?:\.\d+)?")
+
+
+def numbers_not_in(sentence: str, cited: Sequence[Mapping[str, str]]) -> list[str]:
+    """v13.37 (research report of 6 Dec, section 2d: every number in the write-up must trace to a fact-table row or
+    cited record): figures in the sentence that no cited ledger item contains."""
+    pool = " ".join(_clean(i.get("text")) for i in cited).replace(",", "")
+    have = set(_FIGURE.findall(pool))
+    out = []
+    for figure in _FIGURE.findall(sentence or ""):
+        value = figure.replace(",", "").rstrip(".")
+        if value and value not in have and not any(h.startswith(value + ".") or value.startswith(h + ".") for h in have):
+            out.append(value)
+    return out
+
+
 def expand(candidate: Mapping[str, Any], view: Mapping[str, Any], records: Sequence[Any],
            write: Callable[[str], Any], verify: Callable[[str], Any]) -> dict[str, Any]:
     """{"checked", "text", "words", "sentences_written", "sentences_kept", "dropped", "ledger_items"}."""
@@ -162,6 +178,12 @@ def expand(candidate: Mapping[str, Any], view: Mapping[str, Any], records: Seque
         cited = [by_id[i] for i in ids if i in by_id]
         if not cited:
             dropped.append({"sentence": text[:200], "reason": "no_ledger_id"})
+            continue
+        missing = numbers_not_in(text, cited) if __import__("os").getenv(
+            "EVENT_INTELLIGENCE_NUMBER_PROVENANCE", "1").strip() not in {"0", "false", "no"} else []
+        # v13.37: number provenance, by code before any judge call (EVENT_INTELLIGENCE_NUMBER_PROVENANCE=0 off)
+        if missing:
+            dropped.append({"sentence": text[:200], "reason": "number_not_in_cited_items: " + ", ".join(missing[:3])})
             continue
         if verified >= MAX_VERIFIED:
             dropped.append({"sentence": text[:200], "reason": "not_verified_limit"})

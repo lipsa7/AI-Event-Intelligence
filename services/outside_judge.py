@@ -294,6 +294,16 @@ def _groq_ask(prompt: str, post: Callable[..., Any], sleep: Callable[[float], An
 
 def ask(prompt: str, post: Callable[..., Any] | None = None, sleep: Callable[[float], Any] | None = None,
         now: Callable[[], float] | None = None, kind: str = "hard") -> str:
+    """v13.37: recorded or replayed (services/replay_cache.py) when EVENT_INTELLIGENCE_RECORD / _REPLAY is set."""
+    from services import replay_cache
+    if post is None and replay_cache.mode():
+        k = replay_cache.key("judge", kind, model(kind=kind), prompt)
+        return replay_cache.wrap("judge", k, lambda: _ask_live(prompt, None, sleep, now, kind), prompt)
+    return _ask_live(prompt, post, sleep, now, kind)
+
+
+def _ask_live(prompt: str, post: Callable[..., Any] | None = None, sleep: Callable[[float], Any] | None = None,
+              now: Callable[[], float] | None = None, kind: str = "hard") -> str:
     """One judgment from the local open-source model; returns the reply text. Raises on failure.
 
     v13.28.3: on 22 Nov every judgment by qwen3:14b failed with a bare "RuntimeError" (novelty, pre-mortem,
@@ -391,6 +401,15 @@ OTHER_DEVELOPER_MODELS = ("qwen/qwen3.8-27b", "qwen/qwen3-32b")
 
 
 def ask_other_developer(prompt: str, post: Callable[..., Any] | None = None) -> str:
+    """v13.37: recorded or replayed like ask()."""
+    from services import replay_cache
+    if post is None and replay_cache.mode():
+        k = replay_cache.key("judge-other", prompt)
+        return replay_cache.wrap("judge", k, lambda: _ask_other_live(prompt, None), prompt)
+    return _ask_other_live(prompt, post)
+
+
+def _ask_other_live(prompt: str, post: Callable[..., Any] | None = None) -> str:
     import time
     if not os.getenv("GROQ_API_KEY", "").strip():
         raise RuntimeError("no GROQ_API_KEY")

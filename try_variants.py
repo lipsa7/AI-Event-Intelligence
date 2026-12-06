@@ -23,6 +23,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+VERSION = "v13.37"
 
 
 def main() -> int:
@@ -30,8 +31,24 @@ def main() -> int:
     parser.add_argument("run_id", help="checkpoint RUN-... id")
     parser.add_argument("--slots", type=int, default=2, help="how many stories to try (default 2)")
     parser.add_argument("--max-calls", type=int, default=50, help="hard ceiling on Gemini API attempts")
+    # v13.35: blind runs (services/blind_mode.py) and topics for scoring against expert points (tools/nugget_score.py)
+    parser.add_argument("--topic", default="", help="data/topics/<id>.json: blind run with its as-of date; candidates "
+                                                    "saved under this topic for tools/nugget_score.py")
+    parser.add_argument("--blind", action="store_true", help="block expert sites and anything after --as-of")
+    parser.add_argument("--as-of", default="", help="YYYY-MM-DD: nothing published after it is read")
+    parser.add_argument("--summary-json", default="", help="write the stage log and scorecard here (golden sets)")
+    parser.add_argument("--version", default=VERSION, help=f"label saved with each candidate (default {VERSION})")
     args = parser.parse_args()
     os.environ.setdefault("EVENT_INTELLIGENCE_VARIANT_VIEW", "1")
+    if args.topic:
+        from services import nugget_eval
+        topic_file = nugget_eval.load_topic(args.topic)
+        args.blind = True
+        args.as_of = args.as_of or str(topic_file.get("as_of") or "")
+    if args.blind:
+        os.environ["EVENT_INTELLIGENCE_BLIND"] = "1"
+        if args.as_of:
+            os.environ["EVENT_INTELLIGENCE_AS_OF"] = args.as_of
     from utils.logger import configure_logging
     configure_logging()
     from services import gemini_llm_service as gemini
@@ -43,6 +60,14 @@ def main() -> int:
     _, events, evidence, admitted_events, admitted_evidence, _ = orchestrator._restore_checkpoint(checkpoint, state)
     events = list(admitted_events or events)
     evidence = list(admitted_evidence or evidence)
+    from services import blind_mode
+    if blind_mode.on():   # v13.35: the saved run's own records pass the same blind filter
+        dropped: dict = {}
+        evidence = blind_mode.filter_rows(evidence, dropped)
+        events = blind_mode.filter_rows(events, dropped)
+        print(f"BLIND RUN: as of {blind_mode.as_of() or 'no date'}, {len(blind_mode.blocked_sites())} blocked sites; "
+              f"removed {dropped.get('blocked_site', 0)} from blocked sites and {dropped.get('after_as_of', 0)} dated "
+              f"after the as-of date; {dropped.get('undated_kept', 0)} undated records kept.")
     gemini.usage_snapshot(reset=True)
     gemini.set_call_budget(args.max_calls)
     log: dict = {"exploration": {"combinations": []}}
@@ -54,6 +79,8 @@ def main() -> int:
                 combo=combo, topic=topic, events=events, evidence=evidence, graph_context={},
                 constraints=[], blueprint={}, state=state, tried=[], tried_fingerprints=set(), log=log)
             entry = ((log.get("exploration") or {}).get("combinations") or [{}])[-1]
+            if entry.get("blind"):
+                print("BLIND:", entry["blind"])
             print("CONSENSUS:", entry.get("consensus"))
             print(f"Consensus claims: {entry.get('consensus_claims')}; primary records added: {entry.get('primary_records')}")
             for call in entry.get("lens_calls") or []:      # v13.26: one short generation call per lens
@@ -62,6 +89,42 @@ def main() -> int:
                   f"sources, {entry.get('past_cases', 0)} past cases")
             if entry.get("library_outside_view"):
                 print("Outside view (case library):", entry["library_outside_view"])
+            # v13.32.2: published analysis with readable text, and the story so far
+            print(f"Published analysis with text: {entry.get('consensus_sources_with_text', 0)} of "
+                  f"{entry.get('consensus_sources', 0)}")
+            for item in entry.get("timeline") or []:
+                print(f"  STORY SO FAR [{item.get('kind')}] {item.get('date')} {item.get('who')}: {item.get('what')} "
+                      f"- {item.get('status')}{' as of ' + item['status_date'] if item.get('status_date') else ''}")
+            # v13.33: what was read from the court documents, and the procedure rules attached
+            filings = entry.get("filings") or {}
+            print(f"Filings: {len(filings.get('read') or [])} document(s) read of {filings.get('candidates', 0)} found; "
+                  f"{filings.get('items_kept', 0)} clause(s) kept, {filings.get('items_dropped_quote_not_found', 0)} "
+                  f"dropped (quote not in the document)")
+            for doc in filings.get("read") or []:
+                print(f"  READ: {doc.get('title') or ''} {doc.get('url')} ({doc.get('characters')} characters, "
+                      f"{doc.get('items')} clauses)")
+            for failed in filings.get("failed") or []:
+                print(f"  NOT READ: {failed.get('url')} - {failed.get('reason')}")
+            for clause in entry.get("filing_items") or []:
+                print(f"  FILING: {clause}")
+            print("Procedure and doctrine entries:", entry.get("procedure") or "none")
+            # v13.34: parallel cases, statute text, actor context, one reasoning step per clause
+            for row in entry.get("parallel_rows") or []:
+                print(f"  PARALLEL: {row.get('who')} | {row.get('court')} | {row.get('law')} | penalty {row.get('penalty')} "
+                      f"| jury {row.get('jury')} | filed {row.get('filed')} | {row.get('status')}")
+            for diff in (entry.get("legal_context") or {}).get("differences") or []:
+                print(f"  DIFFERENCE: {diff}")
+            for line in entry.get("statutes") or []:
+                print(f"  STATUTE: {line}")
+            for line in entry.get("actors") or []:
+                print(f"  ACTOR: {line}")
+            for f in entry.get("findings") or []:
+                print(f"  CLAUSE FINDING [{f.get('evidence_id')}]{' (obvious)' if f.get('obvious') else ''}: "
+                      f"{f.get('consequence')} - for {f.get('named_party') or '?'}; bites if {f.get('condition') or '?'}")
+            for guess in entry.get("predictions") or []:   # v13.36: what fresh models say from the bare news
+                print(f"  PREDICTABLE IDEA: {guess}")
+            if (entry.get("legal_context") or {}).get("verified"):
+                print("  PAGE CHECK:", json.dumps(entry["legal_context"]["verified"], ensure_ascii=False))
             for dropped in entry.get("variant_dropped") or []:
                 score = (dropped.get("rubric") or {}).get("score")
                 print(f"  DRAFT [{dropped.get('move')}] rubric {score} {dropped['problems']}: {dropped['insight']}")
@@ -74,11 +137,14 @@ def main() -> int:
                 if item.get("analysis"):   # v13.32: the verified full write-up
                     print(f"    FULL ANALYSIS ({len(str(item['analysis']).split())} words, every sentence verified):")
                     print("      " + str(item["analysis"]).replace("\n\n", "\n      "))
+                if item.get("forecast_card_text"):   # v13.33: the variant view card, averaged probability
+                    print("    CARD:\n      " + str(item["forecast_card_text"]).replace("\n", "\n      "))
                 print("    write-up:", json.dumps(meta.get("expansion"), ensure_ascii=False))
                 print("    rubric:", json.dumps(meta.get("rubric")))
                 print("    call:", json.dumps(item.get("forecast_contract") or meta.get("forecast_contract"), ensure_ascii=False))
                 print("    lens:", item.get("analytical_lenses"), "| novelty:", json.dumps(meta.get("variant_novelty"), ensure_ascii=False))
                 print("    pre-mortem:", json.dumps(meta.get("variant_premortem"), ensure_ascii=False))
+                print("    predictability:", json.dumps(meta.get("predictability"), ensure_ascii=False))
                 print("    variant perception:")
                 print(json.dumps(item.get("variant_perception") or meta.get("variant_perception"), ensure_ascii=False, indent=6))
                 print("    forecast diagnosticity:", json.dumps({k: v for k, v in (meta.get("variant_diagnosticity") or {}).items()
@@ -89,7 +155,8 @@ def main() -> int:
                     with out.open("a", encoding="utf-8") as handle:
                         handle.write(json.dumps({"when": _dt.now().isoformat(timespec="seconds"),
                                                  "run_id": checkpoint["run_id"], "story": combo["labels"],
-                                                 "candidate": item}, ensure_ascii=False, default=str) + "\n")
+                                                 "topic": args.topic, "version": args.version,
+                                                 "blind": blind_mode.receipt(), "candidate": item}, ensure_ascii=False, default=str) + "\n")
                 except OSError as error:
                     print(f"    (candidate not saved: {error})")
             if not candidates:
@@ -102,6 +169,15 @@ def main() -> int:
     from services import quality_scorecard
     card = quality_scorecard.run_scorecard(log)
     print("\n" + "\n".join(quality_scorecard.lines(card)))
+    from services import stage_contracts   # v13.37: a run with too many degraded stories is not comparable
+    if stage_contracts.run_degraded([c.get("degraded") or [] for c in (log.get("exploration") or {}).get("combinations") or []]):
+        print(f"RUN DEGRADED: more than {int(100 * stage_contracts.DEGRADED_RUN_SHARE)}% of stories had empty inputs - "
+              "do not compare this run's scores with others.")
+    if args.summary_json:   # v13.37: for tools/golden_set.py
+        Path(args.summary_json).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.summary_json).write_text(json.dumps({"run_id": checkpoint["run_id"], "scorecard": card,
+                                                       "combinations": (log.get("exploration") or {}).get("combinations") or []},
+                                                      ensure_ascii=False, default=str), encoding="utf-8")
     try:
         import csv
         from datetime import datetime

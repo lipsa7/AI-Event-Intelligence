@@ -3491,6 +3491,29 @@ def render_proof_and_ratings(report: Mapping[str, Any], item: Mapping[str, Any],
                                     original=proof_line.is_original(item))
 
 
+def _render_receipts(item: Mapping[str, Any], report: Mapping[str, Any]) -> None:
+    from services import receipts
+    text = clean_text(item.get("text") or item.get("insight"))
+    st.caption(receipts.review_label(text))
+    sections = report_sections(report)
+    evidence = as_list(item.get("evidence")) + as_list(sections.get("evidence")) + as_list(sections.get("evidence_records"))
+    found = receipts.rows(item, evidence)
+    if not found:
+        return
+    with st.expander(f"Receipts: {len(found)} steps, each with its quote and source"):
+        st.markdown(receipts.markdown(found))
+    key = "followup::" + clean_text(item.get("insight_id") or text[:40])
+    question = st.text_input("Ask a follow-up about this insight (answered only from its receipts; one Gemini call)",
+                             key=key)
+    if question and st.button("Answer", key=key + "::go"):
+        try:
+            from services.gemini_llm_service import GeminiLLMService
+            llm = GeminiLLMService()
+            st.markdown(receipts.follow_up(item, found, question, lambda p: llm.ask(p, temperature=0.2)))
+        except Exception as error:
+            st.caption(f"Follow-up failed: {type(error).__name__}")
+
+
 def render_hidden_insights(
     *,
     report: Mapping[
@@ -3565,6 +3588,24 @@ def _render_insight_cards(
                 if full:
                     with st.expander("Full analysis (every sentence checked against its sources)"):
                         st.markdown(full)
+                # v13.33: the variant view card - question, what is already said, our view and its basis,
+                # probability averaged over several forecasts, signposts, what would prove it wrong.
+                card_text = str(item.get("forecast_card_text") or "").strip()
+                if not card_text and isinstance(_meta.get("forecast_card"), Mapping):
+                    try:
+                        from services import forecast_card as _fc
+                        card_text = _fc.text(_meta["forecast_card"])
+                    except Exception:
+                        card_text = ""
+                if card_text:
+                    with st.expander("Forecast card (probability averaged over several forecasts)"):
+                        st.text(card_text)
+                # v13.37 (services/receipts.py; research report of 6 Dec, section 5): who reviewed it, the
+                # receipts behind every step, and a follow-up question answered only from them.
+                try:
+                    _render_receipts(item, report)
+                except Exception as error:   # never break the report view
+                    st.caption(f"Receipts unavailable: {type(error).__name__}")
                 try:
                     render_proof_and_ratings(report, item, report_sections(report))
                 except Exception as error:   # never break the report view
@@ -4886,6 +4927,12 @@ VARIANT_NEEDS = {
     "forecast_not_diagnostic": "a forecast much more likely if the insight is right than if it is wrong",
     "number_decorative": "a number the argument depends on (its conclusion holds without it)",
     "near_copy_of_existing": "something not already said (it is nearly a copy of published analysis or an earlier insight)",
+    "model_predictable": "something other AI models would not write from the headline alone (v13.36 predictability check)",
+    "no_primary_authority": "a step resting on the filing, statute or issuer's own record, not news or commentary",
+    "analysis_as_fact": "the filing or statute itself, not a law-firm or policy analysis of it",
+    "cites_unknown_record": "citations to records that exist in this story",
+    "deadline_beyond_horizon": "a forecast deadline within the allowed horizon",
+    "story_inputs_degraded": "the story's inputs (its filings were found but not read, or no consensus)",
     "contradicted_by_source": "a correction: one of its sources says otherwise",
     "case_not_in_library": "a past case from the curated library (it cited one from memory)",
     "no_disanalogy": "where its past case differs from this story",

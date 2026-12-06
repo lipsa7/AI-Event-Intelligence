@@ -50,9 +50,10 @@ MOVES: dict[str, dict[str, str]] = {
                        "contradicts the earlier theses listed."},
     "constraints": {
         "source": "Papic, Geopolitical Alpha",
-        "instruction": "List the binding constraints on the actor - legal, political (votes), economic or market, "
-                       "geopolitical, time - each with a record that shows it, and predict the outcome the "
-                       "constraints allow, not the one the actor says it prefers."},
+        "instruction": "List the binding constraints on the actor - legal, political (votes, an upcoming election, "
+                       "funders, as in WHO IS ACTING AND WHY), economic or market, geopolitical, time - each with a "
+                       "record that shows it, and predict the outcome the constraints allow, not the one the actor "
+                       "says it prefers."},
     "follow_the_money": {
         "source": "Levine, Stoller, sell-side research",
         "instruction": "Using figures from the fact table or filings, show each party's exposure (revenue, contract "
@@ -80,6 +81,18 @@ MOVES: dict[str, dict[str, str]] = {
         "source": "ICD 203 (explain change or consistency); Thompson quoting his own earlier pieces",
         "instruction": "Say whether this development strengthens, weakens or overturns the EARLIER THESES listed, "
                        "and what that changes in the forecast."},
+    # v13.34 (expert comparison of 6 Dec): the mechanisms behind the best expert insights on the state suits
+    "clause_consequence": {
+        "source": "Tech Policy Press on Meta's settlement (rivals clause); AnalysisBank per-signal execution",
+        "instruction": "Take ONE clause from FROM THE FILINGS - preferably one in WORKED FINDINGS not marked obvious - "
+                       "and follow it: who it binds, who it does not reach, and the consequence for a named party "
+                       "OUTSIDE the case (a competitor, a customer, another state). Quote the clause and cite its "
+                       "FILING id; the forecast is the event that makes the clause bite."},
+    "parallel_divergence": {
+        "source": "IAPP, Haynes Boone, Tech Policy Press on the nine parallel state suits",
+        "instruction": "Use PARALLEL CASES: say which court is likely to rule first and why (its test, its stage, its "
+                       "remedy or penalty), where the stakes are highest, and how that first ruling will be used "
+                       "in the other courts. Cite the PARALLEL ids; the forecast is that first ruling."},
     "absence": {
         "source": "AnalysisBank absent-mechanism signals; Hobart",
         "instruction": "Identify what the filing, ruling or rule conspicuously does not contain (no damages figure, "
@@ -113,12 +126,31 @@ def signals(view: Mapping[str, Any], records: Sequence[Mapping[str, Any]]) -> di
         "sizing": min(3.0, len(money) / 2 + len([c for c in computed if c.get("kind") in {"money_ratio", "rate"}])),
         "structured_analogy": 2.5 if view.get("cases") else 0.8,
         "variant_perception": 2.0 if len(view.get("claims") or []) >= 2 else 0.0,
-        "second_order": 1.0,
+        # v13.36 (research report of 6 Dec: AI beats superforecasters only on data-rich questions - ForecastBench,
+        # DeepMind "green tree" - and model-written reasoning converges across vendors): free-standing reasoning
+        # moves are weighted down, document- and number-anchored moves up.
+        "second_order": 0.5,
         "change_vs_prior": 2.5 if view.get("earlier_theses") else 0.0,
         "absence": 1.5 if (legal and _DOCUMENT.search(text)) else 0.0,
+        # v13.34: strongest when the filings were actually read, or when parallel cases were found
+        "clause_consequence": 3.5 if view.get("findings") else (2.5 if view.get("filings") else 0.0),
+        "parallel_divergence": 3.0 if len([r for r in view.get("parallel") or [] if isinstance(r, Mapping)
+                                          and "parallel_case" in r]) >= 2 else 0.0,
     }
+    if view.get("actors"):
+        out["constraints"] += 0.5
+    # v13.35: moves learned from missed expert points (services/move_library.py), matched by trigger words
+    try:
+        from services import move_library
+        out.update(move_library.matches(text, story_type(text)))
+    except Exception:
+        pass
     if computed and any(c.get("kind") in {"date_gap", "reported_later"} for c in computed):
         out["mechanism_explainer"] += 0.5
+    if computed:   # v13.36: a code-computed comparison exists - the sizing move uses it
+        out["sizing"] += 0.5
+    if any(isinstance(c, Mapping) and c.get("outcome") for c in view.get("cases") or []):
+        out["structured_analogy"] += 0.5   # v13.36: past cases with recorded outcomes
     return out
 
 
@@ -132,11 +164,34 @@ def select(view: Mapping[str, Any], records: Sequence[Mapping[str, Any]], limit:
     anchors = [m for m in ("mechanism_explainer", "sizing", "follow_the_money") if strength.get(m, 0) > 0]
     if anchors and not set(chosen) & set(anchors):
         chosen = chosen[:limit - 1] + [anchors[0]]
+    # v13.35: a learned move that matched always gets a slot (it is what the held-out test measures); it takes
+    # the place of the weakest built-in move that is not the anchor, so the number of calls does not change.
+    learned = [m for m in ranked if m.startswith("learned:") and m not in chosen]
+    for move in learned:
+        replaceable = [m for m in reversed(chosen) if not m.startswith("learned:") and m not in anchors[:1]]
+        if len(chosen) < limit:
+            chosen.append(move)
+        elif replaceable:
+            chosen[chosen.index(replaceable[0])] = move
     return chosen
 
 
+def story_type(text: str) -> str:
+    """legal, deal or policy - for matching learned moves to the kind of story they were learned on."""
+    if len(_LEGAL.findall(text or "")) >= 2:
+        return "legal"
+    if len(_DEAL.findall(text or "")) >= 2:
+        return "deal"
+    return "policy"
+
+
 def instruction(move: str) -> str:
-    entry = MOVES.get(move) or {"instruction": move, "source": ""}
+    entry = MOVES.get(move)
+    if entry is None and move.startswith("learned:"):   # v13.35
+        from services import move_library
+        learned = move_library.by_name(move)
+        entry = move_library.instruction(learned) if learned else None
+    entry = entry or {"instruction": move, "source": ""}
     return (f"MOVE: {move} ({entry['source']}). {entry['instruction']}\n{STRUCTURE}")
 
 

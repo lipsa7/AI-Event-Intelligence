@@ -976,6 +976,7 @@ class ResearchOrchestratorService:
         run_id = (
             _new_run_id()
         )
+        self._current_run_id = run_id   # v13.33: forecast cards are logged under the run that made them
 
         topic = (
             _clean(topic)
@@ -3115,7 +3116,7 @@ class ResearchOrchestratorService:
             self._repeat_check_judge = "gemini:no_outside_model"
         return earlier_insights.repeats(list(texts), pool, ask=ask)
 
-    def _ask_briefing_model(self, prompt: str) -> Any:
+    def _ask_briefing_model(self, prompt: str, schema: Mapping[str, Any] | None = None) -> Any:
         client = getattr(getattr(self, "extraction_agent", None), "llm", None)
         if client is None or not callable(getattr(client, "ask", None)):
             raise RuntimeError("briefing model unavailable")
@@ -3130,6 +3131,8 @@ class ResearchOrchestratorService:
             "temperature": 0.2, "response_format": "json", "num_predict": 4096,
             "metadata": {"task": "editorial_briefing", "prompt_version": "editorial-briefing-v1"},
         }
+        if schema:   # v13.37: the answer's JSON schema, enforced by Gemini where supported
+            kwargs["response_schema"] = dict(schema)
         params = inspect.signature(copied.ask).parameters
         if not any(param.kind == param.VAR_KEYWORD for param in params.values()):
             kwargs = {key: value for key, value in kwargs.items() if key in params}
@@ -17426,7 +17429,7 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
         from services.forecast_store import ForecastStore
         forecasts = [
             i for i in insights
-            if _enum(i.get("insight_type")) == "prospective"
+            if (_enum(i.get("insight_type")) == "prospective" or _as_mapping(_as_mapping(i.get("metadata")).get("forecast_card")).get("probability") is not None)
             and not _as_mapping(_as_mapping(i.get("metadata")).get("claim_support_gate")).get("forecast_withheld")
         ]
         if not forecasts:
@@ -18241,6 +18244,7 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
     # outside judge there is no tournament, so "the winner" was simply the first lens's candidate and the
     # other three were discarded unseen - three Pro calls wasted per slot. The rest are shown as drafts.
     VARIANT_KEEP = 2
+    FILING_RECORDS_MAX = 18   # v13.33: clause records from the filings shown to the writer, per story
 
     def _variant_on(self) -> bool:
         return os.getenv("EVENT_INTELLIGENCE_VARIANT_VIEW", "1").strip() not in {"0", "false", "no"}
@@ -18256,14 +18260,17 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
 
     CONSENSUS_SEARCHES_ENV = "EVENT_INTELLIGENCE_CONSENSUS_SEARCHES"
 
+    # v13.32.2: + law-firm client alerts and expert legal analysis, and policy analysis outlets. On 5 Dec the
+    # owner asked whether experts had already analysed the Texas and California suits against OpenAI: O'Melveny,
+    # Troutman, IAPP, Tech Policy Press and the Cloud Security Alliance had, and none of them was in the map.
     CONSENSUS_ANGLES = (("analysis", " analysis outlook"), ("official", " regulator agency statement press release"),
                         ("filing", " company filing risk factors 10-K"), ("think_tank", " think tank policy report"),
-                        ("market", " Polymarket Kalshi prediction market odds"))
+                        ("market", " Polymarket Kalshi prediction market odds"),
+                        ("expert", " law firm client alert legal analysis"),
+                        ("policy", " analysis Lawfare Tech Policy Press IAPP Just Security"))
 
-    def _analysis_search(self, labels: Sequence[str]) -> list[dict[str, Any]]:
-        """v13.24 (stage A): published analysis about the story, found with Google grounding (free up to
-        5,000 prompts a month). v13.30: five searches per story slot (CONSENSUS_ANGLES), at most
-        EVENT_INTELLIGENCE_CONSENSUS_SEARCHES (default 60) a run."""
+    def _grounded_helper(self) -> Any:
+        """The run's Google-grounded search helper for story slots (consensus, story timeline), or False."""
         helper = self.__dict__.get("_consensus_search_helper")
         if helper is None:
             helper = False
@@ -18277,6 +18284,40 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                 except Exception as error:
                     logger.info("consensus search unavailable: %s", type(error).__name__)
             self._consensus_search_helper = helper
+        return helper
+
+    def _story_timeline(self, labels: Sequence[str], view: Mapping[str, Any], rows: Sequence[Any]) -> dict[str, Any]:
+        """v13.32.2: earlier similar actions and how they progressed (services/story_timeline.py)."""
+        if os.getenv("EVENT_INTELLIGENCE_STORY_TIMELINE", "1").strip() in {"0", "false", "no"}:
+            return {}
+        helper = self._grounded_helper()
+        if not helper or not hasattr(helper, "answer"):
+            return {}
+        from services import story_timeline
+        dates = sorted(_clean(_as_mapping(r).get("published_at"))[:10] for r in rows
+                       if isinstance(r, Mapping) and _clean(_as_mapping(r).get("published_at"))[:4].isdigit())
+        try:
+            built = story_timeline.build(list(labels), list(view.get("claims") or []), dates[-1] if dates else "",
+                                         helper.answer)
+            from services import source_verify   # v13.36: only lines the opened page supports
+            if source_verify.on() and built.get("records"):
+                kept, check = source_verify.verify_records(built["records"])
+                ids = {r["evidence_id"] for r in kept}
+                built["records"] = kept
+                built["items"] = [it for it, r in zip(built.get("items") or [], story_timeline.records(built.get("items") or []))
+                                  if r["evidence_id"] in ids]
+                built["block"] = story_timeline.prompt_block(kept)
+                built.setdefault("receipt", {})["verified"] = check
+            return built
+        except Exception as error:
+            logger.info("story timeline failed: %s", type(error).__name__)
+            return {}
+
+    def _analysis_search(self, labels: Sequence[str]) -> list[dict[str, Any]]:
+        """v13.24 (stage A): published analysis about the story, found with Google grounding (free up to
+        5,000 prompts a month). v13.30: five searches per story slot (CONSENSUS_ANGLES), at most
+        EVENT_INTELLIGENCE_CONSENSUS_SEARCHES (default 60) a run. v13.32.2: seven angles."""
+        helper = self._grounded_helper()
         if not helper:
             return []
         import re as _re
@@ -18301,7 +18342,7 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                     continue
                 seen.add(url)
                 out.append(dict(row, angle=angle))
-        return out[:16]
+        return out[:20]
 
     def _consensus_view(self, labels: Sequence[str], records: list[Any], evidence: list[Any] | None = None) -> dict[str, Any]:
         """v13.23/v13.24: the retrieved, cited consensus map (stage A) and the primary records - federal
@@ -18312,7 +18353,9 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
             return {}
         from services import primary_data, variant_view
         rows = [r for r in records or [] if isinstance(r, Mapping)]
-        analysis = self._analysis_search(labels)
+        from services import blind_mode as _blind   # v13.35: no expert site, nothing after the as-of date
+        rows = _blind.filter_rows(rows)
+        analysis = _blind.filter_rows(self._analysis_search(labels))
         view = variant_view.consensus(list(labels), rows, ask=self._ask_briefing_model, analysis=analysis)
         view["analysis"] = analysis   # v13.30: also compared by meaning (services/semantic_novelty.py)
         # v13.31: inputs for the analytic moves - the story's records (signals), past cases from the curated
@@ -18340,6 +18383,34 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                    if sum(1 for n in names if n in t.casefold()) >= 2]
         view["earlier_theses"] = earlier[:3]
         view["story_names"] = names
+        timeline = self._story_timeline(labels, view, rows)
+        timeline_records = list(timeline.get("records") or [])
+        if timeline_records:
+            known_ids = {_clean(_as_mapping(r).get("evidence_id")) for r in (evidence if evidence is not None else rows)}
+            timeline_records = [r for r in timeline_records if r["evidence_id"] not in known_ids]
+            if hasattr(records, "extend"):
+                records.extend(timeline_records)
+            if evidence is not None and hasattr(evidence, "extend") and evidence is not records:
+                evidence.extend(timeline_records)
+        view["timeline"] = list(timeline.get("items") or [])
+        view["timeline_block"] = timeline.get("block", "")
+        view["timeline_ids"] = [r["evidence_id"] for r in timeline_records]
+        if timeline:
+            logger.info("story_timeline=%s", json.dumps({"developments": list(labels)[:2],
+                        "receipt": timeline.get("receipt"), "items": [
+                            {k: it.get(k) for k in ("who", "date", "status", "status_date", "kind")}
+                            for it in timeline.get("items") or []]}, ensure_ascii=False))
+        # v13.33-v13.37: filings, procedure and doctrine, legal context (page-checked), clause findings - moved to
+        # services/story_inputs.py in v13.37 (first step of splitting this file; research report of 6 Dec, 1e).
+        from services import story_inputs
+        extra_records = story_inputs.build(self, list(labels), rows, analysis, view)
+        if extra_records:
+            known_ids = {_clean(_as_mapping(r).get("evidence_id")) for r in (evidence if evidence is not None else rows)}
+            extra_records = [r for r in extra_records if r["evidence_id"] not in known_ids]
+            if hasattr(records, "extend"):
+                records.extend(extra_records)
+            if evidence is not None and hasattr(evidence, "extend") and evidence is not records:
+                evidence.extend(extra_records)
         facts, receipt = primary_data.collect(view.get("search_terms") or {})
         # v13.28.3: only records about this story (the search words come from a model call and can miss).
         story_text = " ".join(list(labels) + [_clean(_as_mapping(r).get("text"))[:600] for r in rows])
@@ -18386,6 +18457,11 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
             "past_cases": [c.get("case_id") for c in view.get("cases") or []],
             "library_outside_view": _as_mapping(view.get("library_outside_view")).get("text", ""),
             "earlier_theses": len(view.get("earlier_theses") or []),
+            "timeline_items": len(view.get("timeline") or []),
+            "filing_items": len(view.get("filings") or []), "procedure_entries": len(view.get("procedure") or []),
+            "parallel_cases": len(view.get("parallel_rows") or []), "statute_lines": len(view.get("statutes") or []),
+            "actor_lines": len(view.get("actors") or []), "clause_findings": len(view.get("findings") or []),
+            "analysis_with_text": sum(1 for a in analysis if _clean(_as_mapping(a).get("snippet"))),
             "enough": view.get("enough"),
             "primary_data": receipt, "primary_records": len(new_records),
             "base_rate": _as_mapping(view.get("base_rate")).get("text"),
@@ -18517,6 +18593,9 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
             if perception_on else []
         from services import quality_scorecard
 
+        from services import source_tiers, stage_contracts
+        legal_story = variant_view.is_legal_story(view)
+
         def rule_problems(candidate: Mapping[str, Any]) -> list[str]:
             # v13.28.3: + a routine-step forecast and a figure taken from another story's record.
             # v13.29: + the variant perception checked by code (research report of 22 Nov, P1 and P4).
@@ -18524,7 +18603,18 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                     + variant_view.call_problems(candidate) + variant_view.number_problems(candidate, records)
                     + (variant_view.perception_problems(candidate, view, records) if perception_on else [])
                     # v13.32: analogy table, legal chain, forecast probability, prior relation (report of 23 Nov)
-                    + (variant_view.analyst_problems(candidate, view, records) if perception_on else []))
+                    + (variant_view.analyst_problems(candidate, view, records) if perception_on else [])
+                    # v13.37: source tiers (legal premises on primary authority) and stage contracts (cited
+                    # records exist, deadline within the horizon) - research report of 6 Dec, 2b and 1a-1b
+                    + (source_tiers.problems(candidate, records, legal_story) if perception_on else [])
+                    + stage_contracts.candidate_problems(candidate, records,
+                                                         max_days=variant_view.MAX_HORIZON_DAYS))
+
+        # v13.37: a story whose inputs silently came back empty cannot release (stage_contracts.story_problems)
+        story_degraded = stage_contracts.story_problems(view, legal_story)
+        if story_degraded:
+            entry["degraded"] = story_degraded
+            self.__dict__.setdefault("_degraded_stories", []).append(story_degraded)
 
         # v13.29 (report P2, P4): forecast diagnosticity from every outside judge available (Groq's reasoning
         # model and the local model - different vendors; never Gemini on its own thesis), and the load-bearing
@@ -18565,12 +18655,18 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                 repaired = self._variant_repair(item, problems, repair_lines)
                 if repaired is not None:
                     item, problems = repaired, rule_problems(repaired)
+            if story_degraded:
+                problems.append("story_inputs_degraded")
             if not problems and perception_on:
                 # v13.30 (report Methods 5-6, SciMON): compared by meaning with the wider consensus and every
                 # earlier insight; too close -> revised against its 3 nearest, at most twice; a near-copy after
                 # that is a draft. No embeddings -> skipped and recorded.
                 closeness = semantic_novelty.check(_clean(item.get("insight") or item.get("text")), references)
-                for _ in range(semantic_novelty.MAX_REVISIONS):
+                # v13.33: revisions toward novelty are off by default (owner's plan of 6 Dec, item 5); the distance
+                # is still measured and recorded. EVENT_INTELLIGENCE_NOVELTY_REVISIONS=1 turns them back on.
+                revisions = semantic_novelty.MAX_REVISIONS if os.getenv(
+                    "EVENT_INTELLIGENCE_NOVELTY_REVISIONS", "0").strip() in {"1", "true", "yes"} else 0
+                for _ in range(revisions):
                     if not closeness.get("too_close"):
                         break
                     revised = self._variant_repair(item, ["too_close_to_existing"], repair_lines,
@@ -18587,6 +18683,23 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                 item["metadata"] = item_meta
                 if closeness.get("near_copy"):
                     problems.append("near_copy_of_existing")
+                # v13.36 (services/predictability.py; research report of 6 Dec, "Artificial Hivemind"): would fresh
+                # models write this from the bare news? Predictions are made once per story by the outside judges.
+                from services import predictability
+                if not problems and predictability.on() and outside_judge.available_simple():
+                    cache = self.__dict__.setdefault("_predictions_by_story", {})
+                    story_key = " | ".join(_clean(l) for l in list(view.get("labels") or [])[:2])
+                    if story_key not in cache:
+                        pred_asks = [outside_judge.ask_simple] + (
+                            [outside_judge.ask_other_developer] if outside_judge.provider() == "groq" else [])
+                        cache[story_key] = predictability.predictions(view, pred_asks)
+                    entry["predictions"] = list(cache[story_key])
+                    guess = predictability.check(_clean(item.get("insight") or item.get("text")), cache[story_key])
+                    item_meta = dict(_as_mapping(item.get("metadata")))
+                    item_meta["predictability"] = guess
+                    item["metadata"] = item_meta
+                    if guess.get("predictable"):
+                        problems.append("model_predictable")
             meta = dict(_as_mapping(item.get("metadata")))
             premortem_risk = False
             fresh: dict[str, Any] = {}
@@ -18700,6 +18813,11 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                                       "rubric": _as_mapping(i.get("metadata")).get("rubric")}
                                      for i in ranked[self.VARIANT_KEEP:]]
         entry["variant_kept"] = len(ranked[: self.VARIANT_KEEP])
+        # v13.33: a variant view card for each kept candidate (drafts too): the forecast asked of every available
+        # model several times, averaged and logged for the track record (services/forecast_card.py).
+        from services import forecast_card as _forecast_card
+        if perception_on and _forecast_card.on():
+            self._forecast_cards(ranked[: self.VARIANT_KEEP], view, records, entry)
         # v13.32 (report of 23 Nov, item 5): the full write-up - only for candidates that passed every check, only
         # from their checked parts and sources, every sentence verified by the outside judge (never Gemini).
         # Shown beside the insight; it never replaces the checked text and never blocks anything.
@@ -18724,6 +18842,64 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
         self.__dict__.setdefault("_run_kept_texts", []).extend(
             _clean(i.get("insight") or i.get("text")) for i in ranked[: self.VARIANT_KEEP])
         return [dict(k) for k in ranked[: self.VARIANT_KEEP]]
+
+    def _forecast_asks(self) -> list[tuple[str, Any]]:
+        """Every model that can forecast, each once: Gemini, the outside judge, the local/simple model and a
+        model from another developer on Groq."""
+        from services import outside_judge
+        asks: list[tuple[str, Any]] = []
+        if getattr(getattr(self, "extraction_agent", None), "llm", None) is not None:
+            asks.append(("gemini", self._ask_briefing_model))
+        try:
+            if outside_judge.available():
+                asks.append((outside_judge.model(), outside_judge.ask))
+            if outside_judge.available_simple() and outside_judge.model_simple() not in {n for n, _ in asks}:
+                asks.append((outside_judge.model_simple(), outside_judge.ask_simple))
+            if outside_judge.provider() == "groq" and os.getenv("GROQ_API_KEY", "").strip():
+                asks.append(("other-developer", outside_judge.ask_other_developer))
+        except Exception as error:
+            logger.info("forecast models: %s", type(error).__name__)
+        return asks
+
+    def _forecast_cards(self, items: list[dict[str, Any]], view: Mapping[str, Any], records: Sequence[Any],
+                        entry: dict[str, Any]) -> None:
+        from services import forecast_card
+        asks = self._forecast_asks()
+        cards = []
+        for item in items:
+            meta = dict(_as_mapping(item.get("metadata")))
+            try:
+                card = forecast_card.build(item, view, [r for r in records if isinstance(r, Mapping)], asks)
+            except Exception as error:
+                card = {"version": forecast_card.VERSION, "probability": None, "reason": "failed:" + type(error).__name__}
+            # v13.36 (services/market_prior.py): a matching prediction-market price, shaded, and the blend
+            try:
+                from services import market_prior, outside_judge as _oj
+                if market_prior.on() and card.get("question"):
+                    market_prior.apply(card, market_prior.lookup(
+                        card.get("question"), card.get("deadline"), _oj.ask_simple if _oj.available_simple() else None))
+            except Exception as error:
+                card["market_prior"] = {"matched": False, "reason": "failed:" + type(error).__name__}
+            from services import stage_contracts   # v13.37: a card that breaks its contract is not complete
+            card["contract_problems"] = stage_contracts.card_problems(card)
+            if card["contract_problems"]:
+                card["complete"] = False
+            released = list(meta.get("variant_structure") or []) == ["ok"]
+            try:
+                card["forecast_id"] = forecast_card.log(card, run_id=_clean(getattr(self, "_current_run_id", "")),
+                                                        released=released)
+            except Exception as error:
+                card["log_error"] = type(error).__name__
+            meta["forecast_card"] = card
+            item["metadata"] = meta
+            item["forecast_card"] = card
+            item["forecast_card_text"] = forecast_card.text(card)
+            cards.append({"probability": card.get("probability"), "n": card.get("n"), "spread": card.get("spread"),
+                          "baseline": card.get("baseline_probability"), "complete": card.get("complete"),
+                          "market": (card.get("market_prior") or {}).get("market_shaded"),
+                          "question": _clean(card.get("question"))[:160]})
+        entry["forecast_cards"] = cards
+        logger.info("forecast_cards=%s", json.dumps(cards, ensure_ascii=False))
 
     EXPECTED_VIEW_MAX_ITEMS = 6
 
@@ -18819,8 +18995,15 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
             kept_context = {_clean(c.get("evidence_id")) for c in context
                             if _pd.relevant([{"text": _clean(c.get("text"))}], story_text, corpus)[0]}
             sub_evidence = own + [c for c in context if _clean(c.get("evidence_id")) in kept_context]
+            # v13.35 (services/blind_mode.py): in a blind run the slot never reads a blocked expert site or a
+            # record dated after the as-of date.
+            from services import blind_mode as _blind
+            blind_receipt: dict[str, Any] = {}
+            sub_evidence = _blind.filter_rows(sub_evidence, blind_receipt)
             entry = {"developments": combo["labels"], "events": len(sub_events), "records": len(sub_evidence),
                      "context_off_story": len(context) - len(kept_context)}
+            if _blind.on():
+                entry["blind"] = dict(_blind.receipt(), **blind_receipt)
             # v13.23 (22 Nov 2026): consensus first, then competing variant views (services/variant_view.py).
             if "_semantic_earlier" not in self.__dict__:
                 # v13.31.1: loaded BEFORE the consensus view, which looks up earlier theses on this story; it was
@@ -18893,6 +19076,20 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                 entry["library_outside_view"] = _clean(_as_mapping(view.get("library_outside_view")).get("text"))
                 entry["consensus_sources"] = len(view.get("analysis") or [])
                 entry["past_cases"] = len(view.get("cases") or [])
+                # v13.32.2: the story so far and how much of the published analysis was readable text
+                entry["timeline"] = [{k: it.get(k) for k in ("who", "what", "date", "status", "status_date", "kind")}
+                                     for it in view.get("timeline") or []]
+                entry["filings"] = _as_mapping(view.get("filings_receipt"))   # v13.33
+                entry["filing_items"] = [_clean(r.get("text"))[:400] for r in view.get("filings") or []]
+                entry["procedure"] = [_clean(r.get("evidence_id")) for r in view.get("procedure") or []]
+                entry["legal_context"] = _as_mapping(view.get("legal_context_receipt"))   # v13.34
+                entry["parallel_rows"] = [{k: r.get(k) for k in ("who", "court", "law", "penalty", "jury", "filed", "status")}
+                                          for r in view.get("parallel_rows") or []]
+                entry["statutes"] = [_clean(r.get("text"))[:300] for r in view.get("statutes") or []]
+                entry["actors"] = [_clean(r.get("text"))[:240] for r in view.get("actors") or []]
+                entry["findings"] = list(view.get("findings") or [])
+                entry["consensus_sources_with_text"] = sum(1 for a in view.get("analysis") or []
+                                                           if _clean(_as_mapping(a).get("snippet")))
                 entry["result"] = "candidate" if found else "no_candidate"
                 output += found
             except Exception as error:

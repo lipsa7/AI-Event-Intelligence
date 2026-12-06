@@ -56,7 +56,8 @@ def test_wider_consensus_search_uses_five_angles(monkeypatch):
     service = S.__new__(S)
     service._consensus_search_helper = Helper()
     found = service._analysis_search(["California sued OpenAI - Ars Technica"])
-    assert len(queries) == 5 and {r["angle"] for r in found} == {a for a, _ in S.CONSENSUS_ANGLES}
+    # v13.32.2: seven angles (+ law-firm and policy analysis)
+    assert len(queries) == len(S.CONSENSUS_ANGLES) == 7 and {r["angle"] for r in found} == {a for a, _ in S.CONSENSUS_ANGLES}
     assert any("Polymarket" in q for q in queries)
 
 
@@ -92,6 +93,7 @@ def test_select_revises_a_restatement_against_its_nearest(monkeypatch):
     from services.research_orchestrator_service import ResearchOrchestratorService as S
     monkeypatch.setenv("EVENT_INTELLIGENCE_VARIANT_VIEW", "1")
     monkeypatch.setenv("EVENT_INTELLIGENCE_VARIANT_PERCEPTION", "1")
+    monkeypatch.setenv("EVENT_INTELLIGENCE_NOVELTY_REVISIONS", "1")   # v13.33: off by default
     monkeypatch.setenv("EVENT_INTELLIGENCE_NOVELTY_REVISE_AT", "0.5")
     monkeypatch.setattr(semantic_novelty, "_service", lambda: _FakeVectors())
     near = (datetime.now(timezone.utc) + timedelta(days=40)).isoformat()

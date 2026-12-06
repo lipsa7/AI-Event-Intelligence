@@ -1,0 +1,97 @@
+"""The inputs that make a story's analysis expert-grade, built per story (v13.37: moved out of
+research_orchestrator_service._consensus_view, unchanged - the first step of splitting that 19,000-line file,
+research report of 6 Dec, section 1e: extract one stage at a time behind its own interface, checked by tests).
+
+v13.33 filings and the procedure sheet, v13.34 parallel cases, statute text, actor context and clause findings,
+v13.36 the page check of grounded lines, v13.37 statute version by the story's date and schema-enforced answers.
+Returns the records to add to the story's evidence; fills `view` with the blocks the writer reads.
+"""
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any, Mapping, Sequence
+
+logger = logging.getLogger("event_intelligence.services.research_orchestrator_service")
+
+
+def _clean(value: Any) -> str:
+    return " ".join(str(value or "").split())
+
+
+def _as_mapping(value: Any) -> Mapping[str, Any]:
+    return value if isinstance(value, Mapping) else {}
+
+
+def build(orch: Any, labels: Sequence[str], rows: Sequence[Any], analysis: Sequence[Any], view: dict) -> list[dict[str, Any]]:
+    from services import variant_view
+    # v13.33 (expert comparison of 6 Dec): the court documents themselves, read clause by clause, and the
+    # procedure sheet - who decides, by what test, what can happen next (services/filings.py,
+    # services/procedure_sheet.py). Both are added to the evidence so insights can cite them.
+    extra_records: list[dict[str, Any]] = []
+    story_words = " ".join(list(labels) + [_clean(_as_mapping(r).get("text"))[:600] for r in rows[:20]])
+    try:
+        from services import filings
+        if filings.on():
+            helper = orch._grounded_helper()
+            got = filings.build(list(labels), rows, analysis,
+                                ask=lambda p: orch._ask_briefing_model(p, schema=filings.SCHEMA),
+                                answer=getattr(helper, "answer", None) if helper else None)
+            view["filings"] = got["records"][: orch.FILING_RECORDS_MAX]
+            view["filings_block"] = filings.prompt_block(view["filings"])
+            view["filings_receipt"] = got["receipt"]
+            extra_records += view["filings"]
+            logger.info("filings=%s", json.dumps({"developments": list(labels)[:2], "receipt": got["receipt"]},
+                                                 ensure_ascii=False))
+    except Exception as error:
+        logger.info("filings failed: %s", type(error).__name__)
+    try:
+        from services import procedure_sheet
+        sheet = procedure_sheet.build(story_words + " " + " ".join(_clean(r.get("text")) for r in extra_records))
+        view["procedure"] = sheet["records"]
+        view["procedure_block"] = sheet["block"]
+        extra_records += sheet["records"]
+        logger.info("procedure_sheet=%s", json.dumps(sheet["receipt"], ensure_ascii=False))
+    except Exception as error:
+        logger.info("procedure sheet failed: %s", type(error).__name__)
+    # v13.34 (expert comparison of 6 Dec): parallel cases side by side, the statute text the filings rely on,
+    # and who is acting and why (services/legal_context.py) - sourced context added to the evidence; then one
+    # reasoning step per clause of the filings (services/clause_findings.py) - analysis for the writer only.
+    try:
+        from services import legal_context
+        if legal_context.on():
+            helper = orch._grounded_helper()
+            ctx = legal_context.build(list(labels), view.get("story_names") or [],
+                                      [_clean(r.get("text")) for r in view.get("filings") or []], story_words,
+                                      getattr(helper, "answer", None) if helper else None,
+                                      legal=variant_view.is_legal_story(view),
+                                      as_of=max((_clean(_as_mapping(r).get("published_at"))[:10] for r in rows
+                                                 if _clean(_as_mapping(r).get("published_at"))[:4].isdigit()), default=""))
+            from services import source_verify   # v13.36: only lines the opened page supports
+            if source_verify.on():
+                ctx = legal_context.verified(ctx, source_verify.verify_records)
+            view["parallel"], view["statutes"], view["actors"] = ctx["parallel"], ctx["statutes"], ctx["actors"]
+            view["parallel_rows"] = ctx.get("parallel_rows") or []
+            view.update(ctx["blocks"])
+            view["legal_context_receipt"] = ctx["receipt"]
+            extra_records += ctx["parallel"] + ctx["statutes"] + ctx["actors"]
+            logger.info("legal_context=%s", json.dumps({"developments": list(labels)[:2], "receipt": ctx["receipt"]},
+                                                       ensure_ascii=False))
+    except Exception as error:
+        logger.info("legal context failed: %s", type(error).__name__)
+    try:
+        from services import clause_findings
+        if clause_findings.on() and view.get("filings"):
+            context_lines = [f"[{_clean(r.get('evidence_id'))}] {_clean(r.get('text'))[:240]}"
+                             for r in (rows[:6] + list(view.get("parallel") or [])[:3] + list(view.get("actors") or [])[:2])
+                             if isinstance(r, Mapping)]
+            worked = clause_findings.run(view["filings"], list(labels),
+                                         lambda p: orch._ask_briefing_model(p, schema=clause_findings.SCHEMA),
+                                         context_lines)
+            view["findings"] = worked["findings"]
+            view["findings_block"] = worked["block"]
+            view["findings_receipt"] = worked["receipt"]
+            logger.info("clause_findings=%s", json.dumps(worked["receipt"], ensure_ascii=False))
+    except Exception as error:
+        logger.info("clause findings failed: %s", type(error).__name__)
+    return extra_records

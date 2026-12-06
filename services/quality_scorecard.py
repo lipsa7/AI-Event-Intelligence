@@ -50,7 +50,9 @@ CODE_ITEM = (
     ("no_load_bearing_assumption", "alternatives"), ("forecast_not_uncertain", "forecast"),
     ("forecast_not_diagnostic", "forecast"), ("routine_call", "forecast"), ("no_dated_call", "forecast"),
     ("call_horizon", "forecast"), ("forecast_scheduled_event", "forecast"), ("thesis_", "concise"),
-    ("case_not_in_library", "grounded_quotes"), ("no_disanalogy", "alternatives"), ("near_copy_of_existing", "not_restated"),
+    ("case_not_in_library", "grounded_quotes"), ("no_disanalogy", "alternatives"), ("near_copy_of_existing", "not_restated"), ("model_predictable", "not_restated"),
+    ("no_primary_authority", "grounded_quotes"), ("analysis_as_fact", "grounded_quotes"),
+    ("cites_unknown_record", "grounded_quotes"), ("deadline_beyond_horizon", "forecast"),
     ("too_close_to_existing", "not_restated"), ("restates_consensus", "not_restated"),
     ("consensus_not_quoted", "not_restated"), ("contradicted_by_source", "uncontradicted"),
     ("analogy_table_incomplete", "precedent"), ("no_contrast", "precedent"),
@@ -124,6 +126,8 @@ def run_scorecard(gate_log: Mapping[str, Any], report: Mapping[str, Any] | None 
             if _m(item).get("rubric"):
                 rows.append(_m(item)["rubric"])
     report = _m(report)
+    degraded_rows = [(" | ".join(c.get("developments") or [])[:80], degraded(c)) for c in combos]
+    degraded_rows = [(s, r) for s, r in degraded_rows if r]
     released = [i for i in report.get("hidden_insights") or [] if isinstance(i, Mapping)]
     from services import proof_line
     originals = proof_line.split(released)[0] if released else []
@@ -145,7 +149,31 @@ def run_scorecard(gate_log: Mapping[str, Any], report: Mapping[str, Any] | None 
         "computed_facts_per_story": round(sum(int(c.get("computed_facts") or 0) for c in combos) / len(combos), 1) if combos else None,
         "consensus_sources_per_story": round(sum(int(c.get("consensus_sources") or 0) for c in combos) / len(combos), 1) if combos else None,
         "past_cases_per_story": round(sum(int(c.get("past_cases") or 0) for c in combos) / len(combos), 1) if combos else None,
+        "degraded_stories": [{"story": s, "reasons": r} for s, r in degraded_rows],
     }
+
+
+def degraded(entry: Mapping[str, Any]) -> list[str]:
+    """v13.36 (research report of 6 Dec: MAST, Cemri et al. NeurIPS 2025 - specification and hand-off problems
+    caused about 79% of failures in multi-stage LLM systems; failures that "kept all detectors green"): a story
+    whose inputs silently came back empty is flagged, so a weak result is not read as a weak idea."""
+    entry = _m(entry)
+    reasons = []
+    if "records" in entry and not int(entry.get("records") or 0):
+        reasons.append("no records for the story")
+    if "consensus_claims" in entry and not int(entry.get("consensus_claims") or 0):
+        reasons.append("no consensus claims (nothing to measure novelty against)")
+    filings = _m(entry.get("filings"))
+    if filings and not entry.get("filing_items") and (filings.get("documents_tried") or filings.get("candidates")):
+        reasons.append("filings found but none read")
+    legal = _m(entry.get("legal_context"))
+    for kind, check in _m(legal.get("verified")).items():
+        check = _m(check)
+        if int(check.get("checked") or 0) and not int(check.get("supported") or 0):
+            reasons.append(f"no {kind} line survived the page check")
+    if "predictions" in entry and not entry.get("predictions"):
+        reasons.append("predictability check had no model answers")
+    return reasons
 
 
 def lines(card: Mapping[str, Any]) -> list[str]:
@@ -158,7 +186,30 @@ def lines(card: Mapping[str, Any]) -> list[str]:
             f"Quality items passed: {rates}",
             f"Quality inputs per story: {card.get('computed_facts_per_story')} computed facts, "
             f"{card.get('consensus_sources_per_story')} consensus sources, {card.get('past_cases_per_story')} past cases; "
-            f"most failed: " + (", ".join(f"{k} {v}" for k, v in _m(card.get("most_failed_items")).items()) or "none")]
+            f"most failed: " + (", ".join(f"{k} {v}" for k, v in _m(card.get("most_failed_items")).items()) or "none")
+            ] + corrected_lines(card) + ([
+            f"Degraded stories ({len(card['degraded_stories'])} of {card['stories']}): "
+            + "; ".join(f"{d['story']} - {', '.join(d['reasons'])}" for d in card["degraded_stories"])]
+            if card.get("degraded_stories") else [])
+
+
+def corrected_lines(card: Mapping[str, Any], accuracy_path: Path | None = None) -> list[str]:
+    """v13.35: pass rates corrected for each check's measured error (tools/judge_check.py; Rogan & Gladen), for
+    checks with enough human labels on both sides. Nothing is printed before those labels exist."""
+    from services import eval_stats
+    path = accuracy_path or Path(__file__).resolve().parents[1] / "data" / "judge_accuracy.json"
+    try:
+        accuracy = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    except (OSError, ValueError):
+        return []
+    parts = []
+    for item, observed in _m(card.get("item_pass_rates")).items():
+        rates = _m(accuracy.get(item))
+        if observed is None or not rates or not eval_stats.usable(rates):
+            continue
+        fixed = eval_stats.corrected_rate(float(observed), float(rates["tpr"]), float(rates["tnr"]))
+        parts.append(f"{item} {observed:.0%} -> {fixed:.0%}" if fixed is not None else f"{item} (check no better than chance)")
+    return ["Corrected for each check's measured error (human labels): " + ", ".join(parts)] if parts else []
 
 
 def history(db_path: Path | None = None, last: int = 20) -> list[dict[str, Any]]:

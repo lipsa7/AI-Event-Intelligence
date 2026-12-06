@@ -5446,12 +5446,34 @@ class StrategicInferenceAgent:
             prompt = quote_first.apply_to_prompt(prompt)
             entry = {"lens": name, "prompt_characters": len(prompt)}
             try:
-                result = self._call_json(
-                    prompt=prompt, system_prompt=self.LENS_SYSTEM_PROMPT, active_budget=active_budget,
-                    execution_stage=execution_stage, call_kind="strategic_synthesis_lens_v13_26",
-                    metadata={"lens": name, "accepted_evidence_count": evidence_count,
-                              "synthesis_evidence_count": len(digest), "candidate_limit": 1},
-                    expected_seconds=45.0)
+                if os.getenv("EVENT_INTELLIGENCE_TWO_STEP", "0").strip().casefold() in {"1", "true", "yes"}:
+                    # v13.37 (research report of 6 Dec, section 1a: format constraints can hurt reasoning - the
+                    # Structured Output Benchmark; generate free text first, then extract): one call writes the
+                    # analysis as prose, a second converts it into the schema and may add nothing. Doubles the
+                    # generation calls, so it is off by default: A/B it with try_variants.py on the same run.
+                    shared = prompt[: prompt.index("\n\nTASK: ONE candidate")] if "\n\nTASK: ONE candidate" in prompt else prompt
+                    prose = self._call_llm(
+                        prompt=shared + f"\n\nTASK: write ONE analysis through the {name.upper()} lens as plain prose "
+                        "(no JSON), 150-300 words, citing the evidence IDs in [brackets] after each claim and quoting "
+                        "the words each step rests on.\n\n" + _clean_block(lens.get("instruction")),
+                        system_prompt=self.LENS_SYSTEM_PROMPT, active_budget=active_budget,
+                        execution_stage=execution_stage, call_kind="strategic_synthesis_lens_prose_v13_37",
+                        metadata={"lens": name, "step": "prose"}, expected_seconds=45.0)
+                    entry["two_step"] = True
+                    result = self._call_json(
+                        prompt=shared + "\n\nANALYSIS (written in the previous step):\n" + _clean(prose)[:6000]
+                        + "\n\nTASK: convert the ANALYSIS into ONE candidate insight in the structure above. Use only "
+                          "what the ANALYSIS says and the evidence IDs it cites; add no claim, number or source. JSON only.",
+                        system_prompt=self.LENS_SYSTEM_PROMPT, active_budget=active_budget,
+                        execution_stage=execution_stage, call_kind="strategic_synthesis_lens_extract_v13_37",
+                        metadata={"lens": name, "step": "extract", "candidate_limit": 1}, expected_seconds=45.0)
+                else:
+                    result = self._call_json(
+                        prompt=prompt, system_prompt=self.LENS_SYSTEM_PROMPT, active_budget=active_budget,
+                        execution_stage=execution_stage, call_kind="strategic_synthesis_lens_v13_26",
+                        metadata={"lens": name, "accepted_evidence_count": evidence_count,
+                                  "synthesis_evidence_count": len(digest), "candidate_limit": 1},
+                        expected_seconds=45.0)
             except Exception as error:   # one lens failing never stops the others
                 entry["result"] = "failed:" + type(error).__name__
                 merged["_lens_calls"].append(entry)

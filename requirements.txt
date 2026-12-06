@@ -36,3 +36,5 @@ tqdm
 sqlalchemy
 
 networkx
+# v13.33: reading court filings (services/filings.py)
+pypdf
