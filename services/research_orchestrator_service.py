@@ -18975,6 +18975,7 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
         rejected = "; ".join(dict.fromkeys(t[:200] for t in rejected_texts if t)) or "none"
         context_ids = {_clean(r.get("evidence_id")) for r in evidence or []
                        if isinstance(r, Mapping) and r.get("analytical_context_only")}
+        self.__dict__["_explored_stories"] = int(self.__dict__.get("_explored_stories", 0) or 0) + 1   # v13.37.2
         for combo in [combo]:
             wanted_events = set(combo["event_ids"])
             wanted_evidence = set(combo["evidence_ids"]) | context_ids
@@ -23756,6 +23757,26 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
             Any,
         ],
     ) -> dict[str, Any]:
+
+        # v13.37.2 (research report of 6 Dec, 1b: "a run where more than 20% of stories are degraded should halt
+        # rather than publish"): such a run's insights are withheld - kept in the report, not released - and the
+        # report says why (services/stage_contracts.py).
+        try:
+            from services import stage_contracts
+            explored = int(self.__dict__.get("_explored_stories", 0) or 0)
+            degraded = list(self.__dict__.get("_degraded_stories", []) or [])
+            if isinstance(report, dict) and explored and stage_contracts.run_degraded(
+                    degraded + [[]] * max(0, explored - len(degraded))):
+                report["withheld_degraded_run"] = list(report.get("hidden_insights") or [])
+                report["hidden_insights"] = []
+                report.setdefault("analysis_metadata", {})["run_degraded"] = {
+                    "explored": explored, "degraded": len(degraded), "reasons": degraded[:10]}
+                logger.warning("run_degraded explored=%s degraded=%s: insights withheld", explored, len(degraded))
+        except Exception as error:   # never fatal
+            logger.warning("degraded-run check failed: %s", type(error).__name__)
+        finally:   # counted per run
+            self.__dict__.pop("_explored_stories", None)
+            self.__dict__.pop("_degraded_stories", None)
 
         # v13.6 (20 Nov 2026): the quality gates are computed again here, AFTER the red team and the
         # release policy. They first run before those checks, which can still remove insights, so a

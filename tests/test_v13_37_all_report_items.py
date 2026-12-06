@@ -198,3 +198,55 @@ def test_canary_flags_a_drop_beyond_the_noise_band():
     fails = c.compare(rows)
     assert len(fails) == 1 and fails[0].startswith("mean_rubric")
     assert c.compare(rows[:3]) == []
+
+
+# ---------------------------------------------------------------- v13.37.2
+def test_fact_rows_carry_as_of():
+    from services import fact_table
+    rows = fact_table.extract([{"evidence_id": "E1", "text": "The suit seeks $40,000 per violation.",
+                                "published_at": "2026-11-17"}])
+    assert rows and all(r.get("as_of") == "2026-11-17" for r in rows)
+
+
+def test_card_must_name_a_public_record(monkeypatch):
+    monkeypatch.setenv("EVENT_INTELLIGENCE_CONTRACTS", "1")
+    base = {"question": "Will the court rule?", "deadline": "2027-03-01", "probability": 0.4}
+    assert stage_contracts.card_problems(dict(base, resolves_by="Collin County court docket")) == []
+    assert stage_contracts.card_problems(dict(base, resolves_by="we will see")) == ["card_resolves_by"]
+
+
+def test_analysis_cannot_support_a_premise_either(monkeypatch):
+    monkeypatch.setenv("EVENT_INTELLIGENCE_SOURCE_TIERS", "1")
+    records = [{"evidence_id": "EVID-FILING-A", "text": "x"},
+               {"evidence_id": "L1", "text": "alert", "source_url": "https://www.omm.com/x"}]
+    cand = dict(_cand(["EVID-FILING-A"]), supporting_evidence_ids=["L1"])
+    assert source_tiers.problems(cand, records, legal=True) == ["analysis_as_fact"]
+
+
+def test_quoted_statute_words_must_fuzzy_match_the_page():
+    page = "(3) The court may make such orders as are reasonable, including restrictions upon the future activities of any defendant."
+    ok = source_verify.supported('Fla. Stat. 501.207 court orders: "reasonable restrictions upon the future activities of any defendant"', page)
+    assert ok["quote_ratio"] >= 0.9 and ok["supported"]
+    bad = source_verify.supported('Fla. Stat. 501.207 court orders: "the court shall dissolve the enterprise entirely and at once"', page)
+    assert not bad["supported"] and bad["quote_ratio"] < 0.9
+
+
+def test_default_reader_is_the_reports_icp(monkeypatch):
+    monkeypatch.delenv("EVENT_INTELLIGENCE_READER", raising=False)
+    assert "in-house counsel" in variant_view.reader() and "design-defect" in variant_view.reader()
+
+
+def test_degraded_run_withholds_insights():
+    from services.research_orchestrator_service import ResearchOrchestratorService
+    orch = ResearchOrchestratorService.__new__(ResearchOrchestratorService)
+    orch.__dict__.update({"_explored_stories": 4, "_degraded_stories": [["no consensus claims"]], "report_service": None})
+    report = {"hidden_insights": [{"text": "x"}]}
+    import os
+    os.environ["EVENT_INTELLIGENCE_CONTRACTS"] = "1"
+    try:
+        orch._persist_report(topic="t", report=report, release_decision={})
+    finally:
+        os.environ["EVENT_INTELLIGENCE_CONTRACTS"] = "0"
+    assert report["hidden_insights"] == [] and report["withheld_degraded_run"] == [{"text": "x"}]
+    assert report["analysis_metadata"]["run_degraded"]["degraded"] == 1
+    assert "_explored_stories" not in orch.__dict__

@@ -77,12 +77,14 @@ def problems(candidate: Mapping[str, Any], records: Sequence[Any], legal: bool) 
         return []
     rows = {_clean(r.get("evidence_id")): r for r in records or [] if isinstance(r, Mapping)}
     cited = [rows[i] for i in chain_ids(candidate) if i in rows]
-    if not cited:
+    # v13.37.2: analysis is never factual support anywhere the candidate cites it (premises too, not only the chain)
+    support = [rows[_clean(i)] for i in candidate.get("supporting_evidence_ids") or [] if _clean(i) in rows]
+    if not cited and not support:
         return []
     out = []
     tiers = [tier(r) for r in cited]
-    if legal and 1 not in tiers:
+    if legal and cited and 1 not in tiers:
         out.append("no_primary_authority")
-    if 2 in tiers:
+    if 2 in tiers or any(tier(r) == 2 for r in support):
         out.append("analysis_as_fact")
     return out

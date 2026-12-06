@@ -111,8 +111,35 @@ def _page_amounts(text: str) -> set[str]:
     return found
 
 
+QUOTE_MIN_RATIO = 0.90   # report 2a: the claimed quote must fuzzy-match the page (e.g. ratio >= 90)
+_QUOTED = re.compile(r"[\"\u201c]([^\"\u201d]{15,300})[\"\u201d]")
+
+
+def quote_ratio(quote: str, page_text: str) -> float:
+    """Best similarity of the quote to any same-length window of the page (difflib, 0-1)."""
+    import difflib
+    q = " ".join(quote.casefold().split())
+    words = " ".join((page_text or "").casefold().split())
+    if not q or not words:
+        return 0.0
+    if q in words:
+        return 1.0
+    step = max(1, len(q) // 4)
+    best = 0.0
+    anchor = q.split()[0] if q.split() else ""
+    starts = [i for i in range(0, max(1, len(words) - len(q) + 1), step)]
+    if anchor:   # check windows near occurrences of the first word first (cheap and usually enough)
+        starts = [m.start() for m in re.finditer(re.escape(anchor), words)][:200] or starts[:2000]
+    for i in starts:
+        best = max(best, difflib.SequenceMatcher(None, q, words[i:i + len(q) + 20]).ratio())
+        if best >= 0.99:
+            break
+    return round(best, 3)
+
+
 def supported(claim: str, page_text: str) -> dict[str, Any]:
-    """Code test: every amount in the claim is on the page, and enough of its distinctive words are."""
+    """Code test: every amount in the claim is on the page, and enough of its distinctive words are; a quoted
+    passage in the claim must also fuzzy-match the page (v13.37.2)."""
     low = (page_text or "").casefold()
     words = list(dict.fromkeys(w.casefold() for w in _WORD.findall(claim or "") if w.casefold() not in STOP))
     found = [w for w in words if w in low]
@@ -121,7 +148,13 @@ def supported(claim: str, page_text: str) -> dict[str, Any]:
     missing = [a for a in amounts if a not in on_page]
     share = len(found) / len(words) if words else 0.0
     ok = not missing and len(found) >= min(MIN_WORDS_FOUND, len(words)) and share >= MIN_WORD_SHARE and bool(words)
-    return {"supported": ok, "word_share": round(share, 2), "amounts_missing": missing}
+    quotes = [quote_ratio(q, page_text) for q in _QUOTED.findall(claim or "")]
+    if quotes and min(quotes) < QUOTE_MIN_RATIO:
+        ok = False
+    out = {"supported": ok, "word_share": round(share, 2), "amounts_missing": missing}
+    if quotes:
+        out["quote_ratio"] = min(quotes)
+    return out
 
 
 def claim_of(record: Mapping[str, Any]) -> str:

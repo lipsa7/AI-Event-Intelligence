@@ -79,12 +79,17 @@ def extract(records: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
                     seen.add(key)
                     rows.append({"evidence_id": eid, "kind": "count", "value": value, "unit": unit,
                                  "words": match.group(0), "sentence": sentence[:300]})
+        # v13.37.2 (research report of 6 Dec, 2c: stamp every fact with the date it was known): each row of this
+        # record carries the record's publication date as "as_of".
+        for row in rows:
+            if row["evidence_id"] == eid and "as_of" not in row:
+                row["as_of"] = published.isoformat() if published else ""
         if published:
             key = (eid, "published", published.isoformat())
             if key not in seen:
                 seen.add(key)
                 rows.append({"evidence_id": eid, "kind": "published", "value": published.isoformat(),
-                             "words": "published " + published.isoformat(), "sentence": ""})
+                             "words": "published " + published.isoformat(), "sentence": "", "as_of": published.isoformat()})
     return rows
 
 
@@ -191,7 +196,8 @@ def prompt_block(rows: Sequence[Mapping[str, Any]], computed: Sequence[Mapping[s
     for row in list(rows)[:max_rows]:
         if row.get("kind") == "published":
             continue
-        lines.append(f'- [{row["evidence_id"]}] {row["kind"]}: {row["words"]}')
+        lines.append(f'- [{row["evidence_id"]}] {row["kind"]}: {row["words"]}'
+                     + (f' (as of {row["as_of"]})' if row.get("as_of") and row.get("kind") != "published" else ""))
     if computed:
         lines.append("COMPUTED BY CODE (exact; state these figures as given and cite their evidence IDs - do not "
                      "compute your own):")

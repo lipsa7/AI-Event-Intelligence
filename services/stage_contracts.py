@@ -34,6 +34,9 @@ except ImportError:   # pydantic 1
         return lambda fn: _v1(*fields, allow_reuse=True)(fn.__func__ if isinstance(fn, classmethod) else fn)
 
 DEGRADED_RUN_SHARE = 0.20
+PUBLIC_RECORD = re.compile(r"(https?://|docket|court|filing|order|ruling|register|sec\b|edgar|agency|commission|"
+                           r"attorney general|press release|statement|announc|official|legislat|bill|statute|"
+                           r"polymarket|kalshi|metaculus|website|report)", re.I)
 
 
 def on() -> bool:
@@ -65,6 +68,15 @@ class CardContract(BaseModel):
     def _not_empty(cls, v: str) -> str:
         if not _clean(v):
             raise ValueError("empty")
+        return v
+
+    @_validator("resolves_by")
+    @classmethod
+    def _public_record(cls, v: str) -> str:
+        # v13.37.2 (report 1a: "each resolution source must be a URL already fetched" - cards carry text, so the
+        # rule here is that it names a public record or gives a link)
+        if not PUBLIC_RECORD.search(_clean(v)):
+            raise ValueError("no public record named")
         return v
 
     @_validator("deadline")

@@ -74,8 +74,11 @@ def _clean_block(value: Any) -> str:
 
 # v13.34 (expert comparison of 6 Dec: Cloud Security Alliance scored 7 by writing for a named reader with actions;
 # research report of 6 Dec: narrow to one reader and one decision). EVENT_INTELLIGENCE_READER sets the reader.
-DEFAULT_READER = ("a compliance or legal lead at a company that builds products on frontier AI models, deciding "
-                  "whether to change product safety claims, age checks, vendor contracts or model-version plans")
+# v13.37.2 (research report of 6 Dec, 5d: pick ONE named reader type - "in-house counsel at mid-size platforms facing
+# state UDAP and design-defect suits"; the doctrine sheet and case library already lean that way).
+DEFAULT_READER = ("in-house counsel at a mid-size platform or AI product company facing state consumer-protection "
+                  "(UDAP) and design-defect suits, deciding whether to change product safety claims, age checks, "
+                  "vendor contracts or model-version plans")
 
 
 def reader() -> str:

@@ -1487,3 +1487,13 @@ Research report "AI Event Intelligence: Improving Code Correctness, Originality 
 - `tools/canary.py`: a small live run (recorded, so it can become a golden set), compared with the last 5 stage runs in `data/stage_scores.csv`; exit 1 when the mean rubric, the share meeting every item or the number of candidates falls below the recent mean by more than twice their standard deviation (at least 0.05; 1 candidate). Research report of 6 Dec, 1c: replay catches code changes, a live canary catches model and web drift. `--compare-only` checks the last row without a run.
 - Not built from the report, on purpose: Langfuse or other tracing (the report: useful only after stage contracts, and plain pytest with stored inputs is enough to start; it needs a server the laptop would have to host), and a ForecastBench entry (external submissions are arranged with the Forecasting Research Institute, not through an API; the Metaculus bot covers the outside benchmark).
 - Test added to `tests/test_v13_37_all_report_items.py`.
+
+## v13.37.2 (6 Dec 2026): the last gaps against the research report of 6 Dec
+
+- **Degraded run withheld** (`_persist_report`): when more than 20% of a run's explored stories were degraded, its insights are moved to `withheld_degraded_run` instead of being released, and `analysis_metadata.run_degraded` says why (report 1b: "halt rather than publish").
+- **Resolution source** (`stage_contracts.CardContract`): a forecast card's "resolves by" must name a public record (docket, court, filing, register, agency, statement, market, or a link), else `card_resolves_by` and the card is not complete (report 1a).
+- **Facts stamped with their date** (`services/fact_table.py`): every fact-table row carries `as_of`, the date of the record it came from, shown in the writer's table (report 2c).
+- **Analysis never as support** (`services/source_tiers.py`): `analysis_as_fact` now also applies to the premises' supporting records, not only the mechanism chain (report 2b).
+- **Quotes fuzzy-matched** (`services/source_verify.py`): a quoted passage in a grounded line (statute words) must match the fetched page at a similarity of 0.90 or more (report 2a; difflib, no new package).
+- **One reader** (`variant_view.DEFAULT_READER`): in-house counsel at a mid-size platform or AI product company facing state UDAP and design-defect suits (report 5d); `EVENT_INTELLIGENCE_READER` still sets another.
+- Tests: 6 more in `tests/test_v13_37_all_report_items.py`. Full suite: no new failures.
