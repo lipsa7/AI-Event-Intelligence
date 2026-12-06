@@ -169,6 +169,15 @@ def claim_of(record: Mapping[str, Any]) -> str:
     return text.split("):", 1)[-1] if "):" in text else text.split(":", 1)[-1]
 
 
+def context_block(records: Sequence[Mapping[str, Any]], title: str) -> str:
+    """Lines whose page could not be opened: context for the writer, never citable."""
+    if not records:
+        return ""
+    return (title + " - UNVERIFIED: the page behind each line could not be opened (paywall or blocked), so these are "
+            "context only; do NOT cite them or rest a step on them:\n"
+            + "\n".join(f"- {claim_of(r)[:300]}" for r in records[:8]))
+
+
 def window(claim: str, page_text: str, size: int = 1500) -> str:
     """The part of the page that shares the most distinctive words with the claim."""
     words = [w.casefold() for w in _WORD.findall(claim or "") if w.casefold() not in STOP]
@@ -227,6 +236,7 @@ def verify_records(records: Sequence[Mapping[str, Any]], fetch: Callable[[str], 
         for url, snap in zip(urls, pool.map(lambda u: page(u, fetch), urls)):
             pages[url] = snap
     kept, counts = [], {"checked": len(todo), "supported": 0, "unsupported": 0, "unfetched": 0}
+    context_only: list[dict[str, Any]] = []
     for r in records:
         url = _clean(r.get("source_url"))
         if not url.startswith("http"):
@@ -234,7 +244,12 @@ def verify_records(records: Sequence[Mapping[str, Any]], fetch: Callable[[str], 
             continue
         snap = pages.get(url) or {}
         if snap.get("error") or not snap.get("text"):
+            # v13.37.3 (review of fff55cb: paywalled and bot-blocking sites would wipe out the context): a line
+            # whose page cannot be opened is not deleted - it is kept OUT of the evidence (no insight can cite it)
+            # and shown to the writer as context only, labelled unverified. A page that opens and does not
+            # support the line is still dropped.
             counts["unfetched"] += 1
+            context_only.append(dict(r, verification={"status": "page_not_opened", "error": snap.get("error", "")}))
             continue
         result = supported(claim_of(r), snap["text"])
         if result["supported"]:
@@ -251,4 +266,4 @@ def verify_records(records: Sequence[Mapping[str, Any]], fetch: Callable[[str], 
             kept.append(r)
         else:
             counts["unsupported"] += 1
-    return kept, dict(counts, version=VERSION)
+    return kept, dict(counts, version=VERSION, context_only=context_only)

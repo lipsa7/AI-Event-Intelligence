@@ -38,30 +38,53 @@ def _clean(value: Any) -> str:
     return " ".join(str(value or "").split())
 
 
-def prompt(view: Mapping[str, Any]) -> str:
+ANGLES = ("for the company being acted against", "for its competitors or customers", "for regulators or courts")
+
+
+def prompt(view: Mapping[str, Any], angle: str = "") -> str:
     labels = [_clean(l)[:200] for l in list(view.get("labels") or [])[:2]]
     claims = [_clean(c.get("claim"))[:240] for c in view.get("claims") or [] if isinstance(c, Mapping) and _clean(c.get("claim"))]
     return ("NEWS: " + " | ".join(labels)
             + ("\nWHAT COVERAGE SAYS:\n" + "\n".join(f"- {c}" for c in claims[:5]) if claims else "")
-            + "\n\nAs a strategy analyst, what is the single most important non-obvious implication of this news for "
-              "a named company, regulator or court? Two sentences at most, no preamble.")
+            + "\n\nAs a strategy analyst, what is the single most important non-obvious implication of this news"
+            + (f" {angle}" if angle else "") + "? Two sentences at most.\n"
+            + 'Return JSON {"implication": ""}.')
+
+
+def _text(answer: Any) -> str:
+    """v13.37.3 (review of fff55cb): every Groq call forces JSON, so the answer is read from its field, not compared
+    as raw JSON text (braces and field names lowered the similarity and hid predictable ideas)."""
+    import json
+    import re
+    if isinstance(answer, Mapping):
+        return _clean(answer.get("implication") or answer.get("text"))
+    raw = str(answer or "")
+    match = re.search(r"\{.*\}", raw, re.S)
+    if match:
+        try:
+            data = json.loads(match.group(0))
+            if isinstance(data, Mapping):
+                return _clean(data.get("implication") or " ".join(str(v) for v in data.values()))
+        except ValueError:
+            pass
+    return _clean(raw)
 
 
 def predictions(view: Mapping[str, Any], asks: Sequence[Callable[[str], Any]], n: int = PREDICTIONS) -> list[str]:
-    """What fresh models say from the bare news; asks are tried in turn until n answers (failures skipped)."""
+    """What fresh models say from the bare news. v13.37.3: the judges run at temperature 0, so the same prompt to the
+    same model gives the same answer - each attempt uses a different model where available and a different angle,
+    and an answer already seen is not counted twice."""
     out: list[str] = []
     if not asks:
         return out
-    text = prompt(view)
     for i in range(n * 2):
         if len(out) >= n:
             break
         try:
-            answer = asks[i % len(asks)](text)
+            answer = _text(asks[i % len(asks)](prompt(view, ANGLES[i % len(ANGLES)])))
         except Exception:
             continue
-        answer = _clean(answer if isinstance(answer, str) else (answer or {}).get("text", "") if isinstance(answer, Mapping) else answer)
-        if len(answer.split()) >= 6:
+        if len(answer.split()) >= 6 and answer.casefold() not in {o.casefold() for o in out}:
             out.append(answer[:600])
     return out
 

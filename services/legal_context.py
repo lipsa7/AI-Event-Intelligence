@@ -293,4 +293,11 @@ def verified(ctx: Mapping[str, Any], verify: Callable[[Sequence[Mapping[str, Any
     out["receipt"] = receipt
     out["blocks"] = {"parallel_block": parallel_block(out["parallel"]), "statute_block": rules_block(out["statutes"]),
                      "actor_block": actor_block(out["actors"])}
+    # v13.37.3: lines whose page could not be opened stay visible to the writer as unverified context
+    from services import source_verify
+    unopened = [x for r in (r1, r2, r3) for x in (r.get("context_only") or [])]
+    if unopened:
+        out["blocks"]["unverified_block"] = source_verify.context_block(unopened, "LEGAL CONTEXT NOT CHECKED")
+    for r in (r1, r2, r3):
+        r.pop("context_only", None)
     return out

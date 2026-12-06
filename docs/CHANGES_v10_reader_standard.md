@@ -1497,3 +1497,11 @@ Research report "AI Event Intelligence: Improving Code Correctness, Originality 
 - **Quotes fuzzy-matched** (`services/source_verify.py`): a quoted passage in a grounded line (statute words) must match the fetched page at a similarity of 0.90 or more (report 2a; difflib, no new package).
 - **One reader** (`variant_view.DEFAULT_READER`): in-house counsel at a mid-size platform or AI product company facing state UDAP and design-defect suits (report 5d); `EVENT_INTELLIGENCE_READER` still sets another.
 - Tests: 6 more in `tests/test_v13_37_all_report_items.py`. Full suite: no new failures.
+
+## v13.37.3 (6 Dec 2026): review of fff55cb
+
+- **Predictability check under-detected** (found by the other session's review). Every Groq call forces JSON at temperature 0, so the plain-text predictions came back wrapped in JSON (lowering similarity) and the same model with the same prompt gave the same answer twice. Now: the prompt asks for `{"implication": ""}` and the field is read; three different models where available (gpt-oss-20b, Qwen, gpt-oss-120b), each with a different angle (the company acted against, its competitors or customers, regulators or courts); a repeated answer is not counted twice.
+- **Unopened pages no longer delete context** (review risk 1). A grounded line whose page cannot be opened (paywall, bot blocking) stays out of the evidence - nothing can cite it - but is shown to the writer in an "UNVERIFIED ... do NOT cite" block, for the legal context and the story timeline. A page that opens and does not support the line is still dropped.
+- **pypdf warning** (review risk 2): try_variants.py warns at start when pypdf is missing, since no filing can then be read and legal stories cannot release.
+- Review risk 3 (stacked checks keeping the pass rate at 0 for the wrong reasons) is left to the first run: the scorecard's degraded stories, the funnel and the judge check show which check blocks ideas; each new check has its own switch.
+- Tests: 2 more in `tests/test_v13_37_all_report_items.py`. Full suite: no new failures.

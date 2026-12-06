@@ -18306,7 +18306,9 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                 built["records"] = kept
                 built["items"] = [it for it, r in zip(built.get("items") or [], story_timeline.records(built.get("items") or []))
                                   if r["evidence_id"] in ids]
-                built["block"] = story_timeline.prompt_block(kept)
+                unopened = check.pop("context_only", [])   # v13.37.3: unopened pages stay as unverified context
+                built["block"] = "\n\n".join(b for b in (story_timeline.prompt_block(kept),
+                                                          source_verify.context_block(unopened, "STORY SO FAR NOT CHECKED")) if b)
                 built.setdefault("receipt", {})["verified"] = check
             return built
         except Exception as error:
@@ -18690,8 +18692,10 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                     cache = self.__dict__.setdefault("_predictions_by_story", {})
                     story_key = " | ".join(_clean(l) for l in list(view.get("labels") or [])[:2])
                     if story_key not in cache:
+                        # v13.37.3: three different models where available (gpt-oss-20b, Qwen, gpt-oss-120b)
                         pred_asks = [outside_judge.ask_simple] + (
-                            [outside_judge.ask_other_developer] if outside_judge.provider() == "groq" else [])
+                            [outside_judge.ask_other_developer, outside_judge.ask]
+                            if outside_judge.provider() == "groq" else [])
                         cache[story_key] = predictability.predictions(view, pred_asks)
                     entry["predictions"] = list(cache[story_key])
                     guess = predictability.check(_clean(item.get("insight") or item.get("text")), cache[story_key])

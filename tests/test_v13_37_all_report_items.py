@@ -250,3 +250,33 @@ def test_degraded_run_withholds_insights():
     assert report["hidden_insights"] == [] and report["withheld_degraded_run"] == [{"text": "x"}]
     assert report["analysis_metadata"]["run_degraded"]["degraded"] == 1
     assert "_explored_stories" not in orch.__dict__
+
+
+# ---------------------------------------------------------------- v13.37.3 (review of fff55cb)
+def test_predictions_read_the_json_field_use_angles_and_skip_repeats():
+    from services import predictability
+    prompts = []
+    answers = iter(['{"implication": "OpenAI will fight the evaluator demand on free speech grounds in court"}',
+                    '{"implication": "OpenAI will fight the evaluator demand on free speech grounds in court"}',
+                    '{"implication": "Rival chatbot makers will add age checks before any ruling to avoid suits"}',
+                    '{"implication": "The court will be asked to rule on the evaluator demand before trial starts"}'])
+    out = predictability.predictions({"labels": ["Texas sues OpenAI"]}, [lambda p: prompts.append(p) or next(answers)], n=3)
+    assert len(out) == 3 and not any("{" in o for o in out)
+    assert "for the company being acted against" in prompts[0] and "for its competitors" in prompts[1]
+
+
+def test_unopened_pages_become_unverified_context_not_evidence(monkeypatch, tmp_path):
+    monkeypatch.setenv("EVENT_INTELLIGENCE_SNAPSHOT_DIR", str(tmp_path))
+    rec = {"evidence_id": "EVID-ACTOR-1", "text": "Actor context (found by web search): Ken Paxton - is running for Senate",
+           "source_url": "https://paywalled.example/x"}
+
+    def fetch(url):
+        raise OSError("403")
+    kept, receipt = source_verify.verify_records([rec], fetch, judge=lambda p: '{"supported": true}')
+    assert kept == [] and len(receipt["context_only"]) == 1
+    block = source_verify.context_block(receipt["context_only"], "LEGAL CONTEXT NOT CHECKED")
+    assert "UNVERIFIED" in block and "do NOT cite" in block and "Paxton" in block
+    ctx = {"parallel": [], "statutes": [], "actors": [rec], "receipt": {}}
+    out = legal_context.verified(ctx, lambda recs: source_verify.verify_records(recs, fetch, judge=lambda p: "{}"))
+    assert out["actors"] == [] and "Paxton" in out["blocks"]["unverified_block"]
+    assert "context_only" not in out["receipt"]["verified"]["actors"]

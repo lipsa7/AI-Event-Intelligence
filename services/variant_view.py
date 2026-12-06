@@ -249,6 +249,7 @@ def lens_instruction(view: Mapping[str, Any], lens: str, fact_ids: Sequence[str]
         + ("\n\n" + _clean_block(view.get("statute_block")) if view and view.get("statute_block") else "")
         + ("\n\n" + _clean_block(view.get("parallel_block")) if view and view.get("parallel_block") else "")
         + ("\n\n" + _clean_block(view.get("actor_block")) if view and view.get("actor_block") else "")
+        + ("\n\n" + _clean_block(view.get("unverified_block")) if view and view.get("unverified_block") else "")
         + ("\n\n" + _clean_block(view.get("timeline_block")) if view and view.get("timeline_block") else "")
         + ("\n\n" + _clean_block(view.get("fact_table_block")) if view and view.get("fact_table_block") else "")
     )
@@ -477,6 +478,7 @@ def move_instruction(view: Mapping[str, Any], move: str, fact_ids: Sequence[str]
               _clean_block((view or {}).get("statute_block")),     # v13.34: what the statutes say
               _clean_block((view or {}).get("parallel_block")),    # v13.34: parallel cases side by side
               _clean_block((view or {}).get("actor_block")),       # v13.34: who is acting and why
+              _clean_block((view or {}).get("unverified_block")),  # v13.37.3: unopened pages, context only
               _clean_block((view or {}).get("timeline_block")),   # v13.32.2: story so far
               _clean_block((view or {}).get("fact_table_block"))]
     return ("\n\n".join(b for b in blocks if b)

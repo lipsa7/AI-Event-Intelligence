@@ -23,7 +23,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-VERSION = "v13.37"
+VERSION = "v13.37.3"
 
 
 def main() -> int:
@@ -40,6 +40,11 @@ def main() -> int:
     parser.add_argument("--version", default=VERSION, help=f"label saved with each candidate (default {VERSION})")
     args = parser.parse_args()
     os.environ.setdefault("EVENT_INTELLIGENCE_VARIANT_VIEW", "1")
+    try:   # v13.37.3 (review of fff55cb): without pypdf no filing is read, so legal stories cannot release
+        import pypdf  # noqa: F401
+    except ImportError:
+        print("WARNING: pypdf is not installed (pip install -r requirements.txt). Court filings will not be read, "
+              "legal stories will be marked degraded and their ideas cannot pass 'no primary authority'.")
     if args.topic:
         from services import nugget_eval
         topic_file = nugget_eval.load_topic(args.topic)
