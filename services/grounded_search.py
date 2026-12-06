@@ -28,7 +28,7 @@ from __future__ import annotations
 import concurrent.futures
 import logging
 import os
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 logger = logging.getLogger("event_intelligence." + __name__)
 
@@ -360,6 +360,69 @@ class GeminiGroundedSearch:
             return blind_mode.filter_grounded(out)
         except Exception:
             return out
+
+
+    # ------------------------------------------------------------ v13.38: reading a filing with Gemini
+    READ_TIMEOUT_SECONDS = 180.0
+
+    def _generate(self, contents: Any, tools: list | None, timeout: float) -> Any:
+        config_kwargs: dict[str, Any] = {"temperature": 0.0}
+        if tools:
+            config_kwargs["tools"] = tools
+        http_options = getattr(self.types, "HttpOptions", None)
+        if http_options is not None:
+            config_kwargs["http_options"] = http_options(timeout=max(1, int(timeout * 1000)))
+        config = self.types.GenerateContentConfig(**config_kwargs)
+        from services.gemini_llm_service import consume_call
+        consume_call()
+        self.calls += 1
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        future = pool.submit(self.client.models.generate_content, model=self.model_name, contents=contents, config=config)
+        try:
+            return future.result(timeout=timeout)
+        finally:
+            pool.shutdown(wait=False)
+
+    def read_pdf(self, body: bytes, prompt: str) -> str:
+        """Gemini document understanding (report of 6 Dec 2026): the PDF is sent in the request and read page by
+        page as images, so scanned filings work; up to 50 MB or 1,000 pages; about 560 tokens a page on Gemini
+        3+ models. Returns the model's text (a transcription is close to, not guaranteed to be, verbatim)."""
+        import hashlib as _hashlib
+        from services import replay_cache
+        live = lambda: self._read_pdf_live(body, prompt)
+        if replay_cache.mode():
+            k = replay_cache.key("gemini-read-pdf", self.model_name, _hashlib.sha256(body).hexdigest(), prompt)
+            return replay_cache.wrap("grounded", k, live, prompt)
+        return live()
+
+    def _read_pdf_live(self, body: bytes, prompt: str) -> str:
+        if self.client is None or self.types is None or not hasattr(self.types, "Part"):
+            raise RuntimeError("gemini unavailable")
+        part = self.types.Part.from_bytes(data=body, mime_type="application/pdf")
+        return self.answer_text(self._generate([part, prompt], None, self.READ_TIMEOUT_SECONDS))
+
+    def url_context(self, urls: Sequence[str], prompt: str) -> dict[str, Any]:
+        """Gemini URL context (last resort): Google's cached copy or a live fetch of the addresses. The fetched
+        text is never returned, so nothing it says can be quote-checked. {"text", "status": {url: status}}."""
+        from services import replay_cache
+        live = lambda: self._url_context_live(urls, prompt)
+        if replay_cache.mode():
+            k = replay_cache.key("gemini-url-context", self.model_name, list(urls), prompt)
+            return replay_cache.wrap("grounded", k, live, prompt)
+        return live()
+
+    def _url_context_live(self, urls: Sequence[str], prompt: str) -> dict[str, Any]:
+        if self.client is None or self.types is None or not hasattr(self.types, "UrlContext"):
+            raise RuntimeError("url context unavailable")
+        response = self._generate(prompt, [self.types.Tool(url_context=self.types.UrlContext())],
+                                  self.DEFAULT_TIMEOUT_SECONDS * 3)
+        status: dict[str, str] = {}
+        for candidate in self._get(response, "candidates") or []:
+            meta = self._get(candidate, "url_context_metadata", "urlContextMetadata")
+            for row in (self._get(meta, "url_metadata", "urlMetadata") or []) if meta else []:
+                status[_clean(self._get(row, "retrieved_url", "retrievedUrl"))] = _clean(
+                    self._get(row, "url_retrieval_status", "urlRetrievalStatus"))
+        return {"text": self.answer_text(response), "status": status}
 
 
 class CombinedSearch:

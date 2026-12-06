@@ -36,10 +36,14 @@ def build(orch: Any, labels: Sequence[str], rows: Sequence[Any], analysis: Seque
             helper = orch._grounded_helper()
             got = filings.build(list(labels), rows, analysis,
                                 ask=lambda p: orch._ask_briefing_model(p, schema=filings.SCHEMA),
-                                answer=getattr(helper, "answer", None) if helper else None)
+                                answer=getattr(helper, "answer", None) if helper else None,
+                                # v13.38: scanned PDFs read by Gemini; Gemini URL context as the last resort
+                                transcribe=getattr(helper, "read_pdf", None) if helper else None,
+                                url_reader=getattr(helper, "url_context", None) if helper else None)
             view["filings"] = got["records"][: orch.FILING_RECORDS_MAX]
             view["filings_block"] = filings.prompt_block(view["filings"])
             view["filings_receipt"] = got["receipt"]
+            view["filings_unverified_block"] = got.get("unverified_block", "")
             extra_records += view["filings"]
             logger.info("filings=%s", json.dumps({"developments": list(labels)[:2], "receipt": got["receipt"]},
                                                  ensure_ascii=False))
@@ -79,6 +83,8 @@ def build(orch: Any, labels: Sequence[str], rows: Sequence[Any], analysis: Seque
                                                        ensure_ascii=False))
     except Exception as error:
         logger.info("legal context failed: %s", type(error).__name__)
+    if view.get("filings_unverified_block"):   # v13.38: after legal context, which sets unverified_block
+        view["unverified_block"] = "\n\n".join(b for b in (view.get("unverified_block"), view["filings_unverified_block"]) if b)
     try:
         from services import clause_findings
         if clause_findings.on() and view.get("filings"):

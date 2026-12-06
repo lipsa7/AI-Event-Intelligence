@@ -68,9 +68,8 @@ def _key(url: str) -> str:
 def default_fetch(url: str) -> tuple[str, str]:
     """(text, final_url) of a page or PDF."""
     from services import filings
-    body, kind, final_url = filings._fetch(url)
-    text = filings.pdf_text(body) if ("pdf" in kind or body[:5] == b"%PDF-") else filings.html_text(body)
-    return text, final_url
+    body, kind, final_url = filings._fetch(url)   # v13.38: with the Wayback and Jina fallbacks
+    return filings.body_text(body, str(kind or "").casefold()), final_url
 
 
 def page(url: str, fetch: Callable[[str], tuple[str, str]] | None = None) -> dict[str, Any]:

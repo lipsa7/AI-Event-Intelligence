@@ -15,6 +15,12 @@ import sys
 
 
 def main() -> int:
+    try:   # v13.38: required - legal stories cannot release without a filing that was read
+        import pypdf  # noqa: F401
+        print("OK    pypdf installed (court filings can be read).")
+    except ImportError:
+        print("FAIL  pypdf is not installed: pip install -r requirements.txt")
+        return 1
     from services.gemini_llm_service import GeminiLLMService
     from services.grounded_search import GeminiGroundedSearch
     from services.source_fetch_service import SourceFetchService

@@ -23,7 +23,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-VERSION = "v13.37.3"
+VERSION = "v13.38"
 
 
 def main() -> int:
@@ -107,9 +107,15 @@ def main() -> int:
                   f"dropped (quote not in the document)")
             for doc in filings.get("read") or []:
                 print(f"  READ: {doc.get('title') or ''} {doc.get('url')} ({doc.get('characters')} characters, "
-                      f"{doc.get('items')} clauses)")
+                      f"{doc.get('items')} clauses; via {doc.get('via') or 'direct'}, text from "
+                      f"{doc.get('text_source') or 'pypdf'}{', archived ' + str(doc['snapshot'])[:8] if doc.get('snapshot') else ''})")
             for failed in filings.get("failed") or []:
-                print(f"  NOT READ: {failed.get('url')} - {failed.get('reason')}")
+                tried = "; ".join(f"{t.get('via')}: {t.get('reason')}" for t in failed.get("tried") or [])
+                print(f"  NOT READ: {failed.get('url')} - {failed.get('reason')}" + (f" [{tried}]" if tried else ""))
+            if "documentcloud" in filings:   # v13.38
+                print(f"  DocumentCloud copies: {filings.get('documentcloud')}")
+            if filings.get("url_context"):
+                print(f"  Gemini URL context (unverified, not evidence): {filings.get('url_context')}")
             for clause in entry.get("filing_items") or []:
                 print(f"  FILING: {clause}")
             print("Procedure and doctrine entries:", entry.get("procedure") or "none")
