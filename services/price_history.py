@@ -110,13 +110,19 @@ def records(story_type: str, text: str, view: Mapping[str, Any] | None = None, a
         if line:
             out.append(record("PRICES", "Price history (llm-prices.com, list prices, dated changes): " + line + ".",
                               {"url": "https://www.llm-prices.com", "title": "llm-prices historical"}))
-    except Exception:
-        pass
+    except Exception as error:
+        price_error: Exception | None = error
+    else:
+        price_error = None
     try:
         line = releases(_download(EPOCH_MODELS), vendors, as_of)
         if line:
             out.append(record("RELEASES", "Release cadence (Epoch AI models dataset, CC BY 4.0): " + line + ".",
                               {"url": "https://epoch.ai/data/ai-models", "title": "Epoch AI models"}))
-    except Exception:
-        pass
+    except Exception as error:
+        # v13.42.7 (bug check of 7 Dec): both sources failing used to return nothing silently, so the run's receipt
+        # could not tell "no price change" from "could not read the price sources"; now it records the failure
+        if price_error is not None and not out:
+            raise RuntimeError(f"prices: {str(price_error)[:40] or type(price_error).__name__}; "
+                               f"releases: {str(error)[:40] or type(error).__name__}") from error
     return out

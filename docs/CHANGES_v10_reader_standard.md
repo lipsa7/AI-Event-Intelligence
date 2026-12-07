@@ -1760,3 +1760,20 @@ Changed:
 - "No consensus claims" is now a label on the idea (`inputs_not_read` lists it), like an unread document.
 - A run with many failed stages is flagged in `analysis_metadata.run_degraded` (with `"withheld": false`) and in the log; its insights are kept. `EVENT_INTELLIGENCE_DEGRADED_BLOCKS=1` restores both blocks.
 - Tests: the degraded-run test now checks both behaviours; the v13.42.5 label test includes the consensus reason. Full suite: no new failures.
+
+## v13.42.7 (7 Dec 2026): bug check - failures reported, not hidden as empty results
+
+Checked on 5a96099 (v13.42.6):
+- full test suite: 67 known failures from missing libraries, none new;
+- offline end-to-end run passes;
+- wiring check passes: filings, findings, statutes, parallel cases, actor context, reader and gap probes all reach the prompts, and gap_build is chosen first;
+- every new module imports, and every tool starts (`early_poller`, `precedent_table`, `error_analysis --summary`, `forecast_scorecard`, `check_setup`);
+- a scan of the changed files for names used but never defined found none.
+
+Three places turned a failure into an empty result, so a broken source looked like "nothing found":
+- **`tools/early_poller.py`:** a court RSS feed, arXiv, Hugging Face or CMA feed that could not be read was skipped silently. With no connection, the pass reported "0 new" for those four, the same as a quiet day. Now a group where every source failed reports "failed: all N sources failed (…)", and a partial failure is shown beside the count.
+- **`services/precedent_table.py`:** one malformed case in the library aborted the loop and dropped every library case from the precedent table. Now only that case is skipped, and `SKIPPED` counts it.
+- **`services/price_history.py`:** when both the price list and the release dataset failed, it returned nothing. Now it raises, so the base-rate receipt records `prices: …; releases: …` as a failure.
+
+Tests: `tests/test_v13_42_7_bug_check.py` (4 tests). Full suite: no new failures (67, all from missing libraries).
+- Review fixes (other session's package, reviewed here before release): (1) the EDGAR part of the poller still ended the whole pass when one company's request failed (all other companies lost for that pass) - each company is now tried on its own, failures counted like the other feeds, and "failed" only when all fail; (2) the malformed-case count (`SKIPPED`) was described as "kept for the receipt" but nothing read it - `story_base_rates.build` now puts it in `base_rate_receipt["precedent_cases_skipped"]`. Tests: 2 more in `tests/test_v13_42_7_bug_check.py` (6).

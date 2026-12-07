@@ -24,7 +24,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-VERSION = "v13.42.6"
+VERSION = "v13.42.7"
 
 
 def main() -> int:

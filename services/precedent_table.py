@@ -66,12 +66,23 @@ def _days(filed: str, resolved: str) -> int | None:
         return None
 
 
+SKIPPED: dict[str, int] = {}
+
+
 def rows(include_library: bool = True) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
+    SKIPPED.clear()
     if include_library:
+        # v13.42.7 (bug check of 7 Dec): one malformed case used to abort the loop and silently drop EVERY library
+        # case from the precedent table; now only that case is skipped, and the count is kept for the receipt
         try:
             from services import case_library
-            for case in case_library.load():
+            library = case_library.load()
+        except Exception:
+            library = []
+            SKIPPED["library_unreadable"] = SKIPPED.get("library_unreadable", 0) + 1
+        for case in library:
+            try:
                 tags = " ".join(case.get("mechanism_tags") or [])
                 days = case.get("time_to_outcome_days")
                 out.append({"case_id": _clean(case.get("case_id")), "story_type": _clean(case.get("story_type")) or "lawsuit",
@@ -81,8 +92,8 @@ def rows(include_library: bool = True) -> list[dict[str, Any]]:
                             "outcome": _clean(case.get("outcome")), "outcome_class": outcome_class(case.get("outcome")),
                             "source_url": _clean(case.get("outcome_source") or case.get("source_url")),
                             "days": int(days) if str(days or "").isdigit() else None, "name": _clean(case.get("name"))})
-        except Exception:
-            pass
+            except Exception:
+                SKIPPED["malformed_case"] = SKIPPED.get("malformed_case", 0) + 1
     if CSV_PATH.exists():
         with CSV_PATH.open(encoding="utf-8", newline="") as handle:
             for row in csv.DictReader(handle):

@@ -128,9 +128,14 @@ def edgar() -> list[dict]:
     ciks = [by_ticker[t] for t in WATCH_TICKERS if t in by_ticker]
     ciks += [int(r["cik_str"]) for w in WATCH for r in rows if str(r.get("title", "")).upper().startswith(w)]
     out = []
-    for cik in dict.fromkeys(ciks):
+    unique = list(dict.fromkeys(ciks))
+    for cik in unique:
         time.sleep(0.15)
-        data = json.loads(_text(f"https://data.sec.gov/submissions/CIK{cik:010d}.json", headers))
+        try:   # review of v13.42.7: one company that fails no longer ends the whole EDGAR pass
+            data = json.loads(_text(f"https://data.sec.gov/submissions/CIK{cik:010d}.json", headers))
+        except Exception as error:
+            _fail("edgar", f"CIK {cik}", error)
+            continue
         recent = (data.get("filings") or {}).get("recent") or {}
         for i, form in enumerate((recent.get("form") or [])[:20]):
             if form not in SEC_FORMS:
@@ -141,7 +146,24 @@ def edgar() -> list[dict]:
                         "items": (recent.get("items") or [""] * (i + 1))[i],
                         "url": f"https://www.sec.gov/Archives/edgar/data/{cik}/{accession.replace('-', '')}/",
                         "ai_relevant": True})
+    _all_failed("edgar", len(unique))
     return out
+
+
+# v13.42.7 (bug check of 7 Dec): a feed that could not be read used to be skipped silently, so a blocked or broken
+# source showed as "0 new" - indistinguishable from a quiet day. Failures are now counted per source group; when every
+# source of a group fails the pass reports "failed", and a partial failure is shown beside the count.
+_FAILED: dict[str, list[str]] = {}
+
+
+def _fail(name: str, label: str, error: Exception) -> None:
+    _FAILED.setdefault(name, []).append(f"{label}: {str(error)[:60] or type(error).__name__}")
+
+
+def _all_failed(name: str, total: int) -> None:
+    errors = _FAILED.get(name) or []
+    if total and len(errors) >= total:
+        raise RuntimeError(f"all {total} sources failed ({errors[0]})")
 
 
 def rss(feeds: dict[str, str], name: str, gap: float) -> list[dict]:
@@ -149,7 +171,8 @@ def rss(feeds: dict[str, str], name: str, gap: float) -> list[dict]:
     for label, url in feeds.items():
         try:
             root = ET.fromstring(_text(url))
-        except Exception:
+        except Exception as error:
+            _fail(name, label, error)
             continue
         atom = "{http://www.w3.org/2005/Atom}"
         for item in list(root.iter("item")) + list(root.iter(atom + "entry")):   # RSS items and Atom entries
@@ -164,6 +187,7 @@ def rss(feeds: dict[str, str], name: str, gap: float) -> list[dict]:
                         "published": when, "url": link,
                         "ai_relevant": bool(AI_WORDS.search(title + " " + summary[:400]))})
         time.sleep(gap)
+    _all_failed(name, len(feeds))
     return out
 
 
@@ -173,7 +197,8 @@ def huggingface(authors=HF_AUTHORS, gap: float = 0.5) -> list[dict]:
     for author in authors:
         try:
             data = json.loads(_text(HF_MODELS.format(author=author)))
-        except Exception:
+        except Exception as error:
+            _fail("huggingface", author, error)
             continue
         for m in data if isinstance(data, list) else []:
             repo = str(m.get("id") or m.get("modelId") or "")
@@ -183,6 +208,7 @@ def huggingface(authors=HF_AUTHORS, gap: float = 0.5) -> list[dict]:
                         "created": m.get("createdAt", ""), "url": f"https://huggingface.co/{repo}",
                         "ai_relevant": True})
         time.sleep(gap)
+    _all_failed("huggingface", len(authors))
     return out
 
 
@@ -191,8 +217,12 @@ def one_pass() -> dict[str, int | str]:
     for name, fetch in (("public_inspection", public_inspection), ("oira", oira), ("edgar", edgar),
                         ("pacer", lambda: rss(PACER_COURTS, "pacer", 1.0)), ("arxiv", lambda: rss(ARXIV, "arxiv", 3.1)),
                         ("huggingface", huggingface), ("cma", lambda: rss(CMA_ATOM, "cma", 1.0))):
+        _FAILED.pop(name, None)
         try:
             out[name] = log(fetch(), seen)
+            partial = _FAILED.get(name) or []
+            if partial:   # some sources of the group failed: say so beside the count
+                out[name] = f"{out[name]} new; {len(partial)} source(s) failed ({partial[0]})"
         except Exception as error:
             out[name] = "failed: " + (str(error)[:80] or type(error).__name__)
     return out

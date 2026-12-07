@@ -524,4 +524,6 @@ def build(story_type: str, labels: Sequence[str], view: Mapping[str, Any], rows:
         except Exception as error:
             receipt["failed"].append(f"{name}:" + (str(error)[:60] or type(error).__name__))
     receipt["records"] = len(records)
+    if precedent_table.SKIPPED:   # review of v13.42.7: library cases skipped as malformed are shown in the receipt
+        receipt["precedent_cases_skipped"] = dict(precedent_table.SKIPPED)
     return {"records": records, "block": prompt_block(records), "receipt": receipt}
