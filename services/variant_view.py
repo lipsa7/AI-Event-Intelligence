@@ -553,7 +553,10 @@ def structure_problems(candidate: Mapping[str, Any], today: datetime | None = No
 # v13.28.3: in the 22 Nov test all four top candidates forecast "OpenAI will file a motion to dismiss / demurrer"
 # - steps a defendant takes in nearly every lawsuit, so the call is right whatever the insight says.
 _ROUTINE_CALL = re.compile(
-    r"\b(motion to dismiss|demurrer|responsive pleading|file (?:an? )?(?:answer|response|appeal)|"
+    # v13.42.8 (check of the 23 Nov insights): the kept Texas insight forecast "OpenAI will move to enjoin or strike
+    # the demand" - contesting a remedy the other side asks for is as routine as moving to dismiss
+    r"\b(motion to dismiss|motion to strike|move to (?:dismiss|strike)|seek to (?:dismiss|strike)|"
+    r"demurrer|responsive pleading|file (?:an? )?(?:answer|response|appeal)|"
     r"respond to the (?:lawsuit|complaint|suit)|answer the (?:lawsuit|complaint)|notice of appeal|"
     r"will (?:appeal|deny|contest|challenge) (?:the|this) (?:lawsuit|ruling|allegations|claims))\b", re.I)
 _FIGURE = re.compile(r"\$?\d[\d,]*(?:\.\d+)?(?:\s?(?:billion|million|trillion|bn|m|%|percent))?", re.I)
@@ -826,7 +829,13 @@ MECHANICAL_PROBLEMS = ("thesis_", "call_horizon_", "routine_call", "forecast_sch
                        "consensus_not_quoted", "actor_not_in_chain", "no_number", "date_not_in_primary",
                        "section_not_in_primary", "eccn_not_in_rule", "number_not_in_", "percent_not_in_filing",
                        "price_not_in_snapshot", "benchmark_not_in_primary", "note_heading_missing", "arithmetic_wrong",
-                       "entity_not_on_list", "jargon:")   # v13.41.2: a banned phrase is replaced, not fatal
+                       "entity_not_on_list", "jargon:",   # v13.41.2: a banned phrase is replaced, not fatal
+                       # v13.42.8 (check of the 23 Nov insights): the best idea of that run - a pre-release approval
+                       # demand threatens release schedules more than the damages - rested on a fact the coverage
+                       # also reported. The rule stays (the insight must rest on a record the consensus lacks), but
+                       # with filings, procedure rules, base rates and computed facts now in every story, a second
+                       # focused repair can usually re-anchor it instead of losing the idea.
+                       "overlooked_fact_used_by_consensus")
 
 
 def only_mechanical(problems: Sequence[str]) -> bool:
@@ -1044,7 +1053,10 @@ NEEDS_TEXT = {
                               "the rival hypothesis and the load-bearing assumption"),
     "consensus_not_quoted": "copy into consensus_quote the exact words of the CONSENSUS line you depart from",
     "overlooked_fact_missing": "name in overlooked_evidence_id one evidence ID from the records that the consensus does not use",
-    "overlooked_fact_used_by_consensus": "the overlooked fact must be one the consensus sources do NOT already use",
+    "overlooked_fact_used_by_consensus": ("the overlooked fact must be one the consensus sources do NOT already use - "
+                                          "keep the idea, and anchor it on a record the coverage lacks: a clause of "
+                                          "the filing or rule, a PROCEDURE rule, a BASERATE line, a GAP or a computed "
+                                          "fact, and put that record's id in overlooked_evidence_id"),
     "overlooked_fact_off_story": "the overlooked fact must be about THIS story, not a run-wide figure",
     "mechanism_chain_too_short": "give at least two mechanism_chain links, each citing evidence IDs",
     "overlooked_fact_not_in_chain": "put the overlooked fact's evidence ID into a mechanism_chain link - it must carry the argument",

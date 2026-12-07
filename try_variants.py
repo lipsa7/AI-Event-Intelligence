@@ -10,7 +10,7 @@ checks and the tournament. It prints every candidate, why each dropped one was d
 It does NOT run the claim-support gate, the editor's bar or the report - it answers one question
 before a full paid run: does the generator now write variant views worth gating?
 
-Hard ceiling on Gemini API attempts: --max-calls (default 40 per slot; v13.40.1). One slot cost about 10-15
+Hard ceiling on Gemini API attempts: --max-calls (default 70 per slot; v13.42.8, was 40). One slot cost about 10-15
 calls before v13.33; with filings or primary documents, clause steps, prior cases and the second repair it is about
 20-30 typical and up to about 45 (tools/fresh_run.py --estimate counts it from the code). Research report of 22 Nov, offline test plan step 2 (replay generation on saved
 checkpoints so only generation changes).
@@ -24,14 +24,14 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-VERSION = "v13.42.7"
+VERSION = "v13.42.8"
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("run_id", help="checkpoint RUN-... id")
     parser.add_argument("--slots", type=int, default=2, help="how many stories to try (default 2)")
-    parser.add_argument("--max-calls", type=int, default=0, help="hard ceiling on Gemini API attempts (default 40 per slot)")
+    parser.add_argument("--max-calls", type=int, default=0, help="hard ceiling on Gemini API attempts (default 70 per slot)")
     # v13.35: blind runs (services/blind_mode.py) and topics for scoring against expert points (tools/nugget_score.py)
     parser.add_argument("--topic", default="", help="data/topics/<id>.json: blind run with its as-of date; candidates "
                                                     "saved under this topic for tools/nugget_score.py")
@@ -40,7 +40,10 @@ def main() -> int:
     parser.add_argument("--summary-json", default="", help="write the stage log and scorecard here (golden sets)")
     parser.add_argument("--version", default=VERSION, help=f"label saved with each candidate (default {VERSION})")
     args = parser.parse_args()
-    args.max_calls = args.max_calls or 40 * max(1, args.slots)   # v13.40.1: was 50 for any number of slots
+    # v13.42.8: 70 per slot - a lawsuit slot is about 39 calls typical and up to 68 at worst now (14 of the pre-v13.33
+    # slot + tools/fresh_run.per_story_new_calls: filings, probes, consensus retry, forecast cards); 40 could stop
+    # the second story part-way
+    args.max_calls = args.max_calls or 70 * max(1, args.slots)   # v13.40.1: was 50 for any number of slots
     os.environ.setdefault("EVENT_INTELLIGENCE_VARIANT_VIEW", "1")
     try:   # v13.37.3 (review of fff55cb): without pypdf no filing is read, so legal stories cannot release
         import pypdf  # noqa: F401

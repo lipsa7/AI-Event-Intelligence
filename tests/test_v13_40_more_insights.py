@@ -16,7 +16,8 @@ def test_unknown_case_is_removed_not_fatal():
 def test_only_mechanical_problems_get_a_second_repair():
     assert variant_view.only_mechanical(["thesis_29_words", "call_horizon_403_days"])
     assert variant_view.only_mechanical(["date_not_in_primary:2026-01-01", "no_number"])
-    assert not variant_view.only_mechanical(["thesis_29_words", "overlooked_fact_used_by_consensus"])
+    # v13.42.8: overlooked_fact_used_by_consensus is now re-anchored by the second repair; a broken chain is not
+    assert not variant_view.only_mechanical(["thesis_29_words", "link_not_connected:1->2"])
     assert not variant_view.only_mechanical([])
 
 
@@ -83,7 +84,7 @@ def test_fetch_budgets_reset_each_run():
 
 def test_try_variants_default_ceiling_scales_with_slots():
     source = open("try_variants.py", encoding="utf-8").read()
-    assert "40 * max(1, args.slots)" in source
+    assert "70 * max(1, args.slots)" in source   # v13.42.8: was 40
 
 
 def test_lawsuits_never_get_the_money_moves():
