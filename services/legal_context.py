@@ -301,3 +301,52 @@ def verified(ctx: Mapping[str, Any], verify: Callable[[Sequence[Mapping[str, Any
     for r in (r1, r2, r3):
         r.pop("context_only", None)
     return out
+
+
+# ---------------------------------------------------------------- v13.39: prior cases for the other story types
+# Research report of 7 Dec ("which existing stages apply as they are"): parallel cases need a version per type -
+# prior rules and delays; prior deals of the same structure; prior controls and counter-controls; prior launches
+# and price moves; prior financings. Same grounded-line format, checked against the opened page like the rest.
+PRECEDENT_ASK = {
+    "regulation": "earlier rules, delays or rescissions of the same kind (same regulator or same kind of duty)",
+    "merger": "earlier deals with the same structure (licence-plus-hire, minority stake, settlement under review) and "
+              "how the agencies or courts treated them",
+    "export": "earlier export controls, suspensions or counter-controls of the same kind and what followed",
+    "launch": "earlier launches or price moves of the same kind by this company or its rivals and what followed",
+    "earnings": "earlier financings, lease or vehicle structures, or disclosures of the same kind and what followed",
+}
+MAX_PRECEDENTS = 6
+
+
+def precedent_prompt(story_type: str, labels: Sequence[str]) -> str:
+    return ("Using web search, list " + PRECEDENT_ASK[story_type] + ". Story: " + _story(labels)
+            + "\nOne line per case, at most " + str(MAX_PRECEDENTS) + ", exactly:\n"
+            "PRIOR | what happened | who acted | YYYY-MM-DD | what came of it | days until that outcome (or 'not "
+            "stated')\nOnly cases found in search results, not this story itself. No commentary.")
+
+
+def precedent_records(answer: Mapping[str, Any]) -> list[dict[str, Any]]:
+    recs = []
+    for cells, sources in _grounded_lines(answer, "PRIOR"):
+        if len(cells) < 4 or not cells[0]:
+            continue
+        cells = (cells + [""] * 5)[:5]
+        text = (f"Prior case (found by web search): {cells[0]} - {cells[1]}, {cells[2]}; outcome: "
+                f"{cells[3] or 'not stated'}; time to outcome: {cells[4] or 'not stated'}.")
+        recs.append(_record("PRECEDENT", text, sources[0], "precedent",
+                            {"precedent": {"what": cells[0], "who": cells[1], "date": cells[2], "outcome": cells[3],
+                                           "days": cells[4]}}))
+    return recs[:MAX_PRECEDENTS]
+
+
+def precedent_block(recs: Sequence[Mapping[str, Any]]) -> str:
+    if not recs:
+        return ""
+    return ("PRIOR CASES OF THE SAME KIND (found by web search, checked against their pages; cite the PRECEDENT id; "
+            "use them as base rates, say where each differs):\n" + "\n".join(f"- [{r['evidence_id']}] {r['text']}" for r in recs))
+
+
+def precedents(story_type: str, labels: Sequence[str], answer: Callable[[str], Mapping[str, Any]] | None) -> list[dict[str, Any]]:
+    if answer is None or story_type not in PRECEDENT_ASK:
+        return []
+    return precedent_records(answer(precedent_prompt(story_type, labels)))

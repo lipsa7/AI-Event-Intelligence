@@ -106,7 +106,8 @@ def app_text_from_stage(rows: Iterable[Mapping[str, Any]], topic_id: str, versio
 def report(scores: Sequence[Mapping[str, Any]], topics: Sequence[Mapping[str, Any]], versions: Sequence[str]) -> dict[str, Any]:
     """Pooled vital recall per version on held-out (and dev) topics, and a per-topic sign test between versions."""
     from services import eval_stats
-    split = {t["topic_id"]: t.get("split", "dev") for t in topics}
+    # v13.39: a held-out topic whose expert piece shaped a built-in move is scored with the dev topics
+    split = {t["topic_id"]: ("dev" if t.get("contaminated") else t.get("split", "dev")) for t in topics}
     out: dict[str, Any] = {"versions": {}}
     per_topic: dict[str, dict[str, float]] = {}
     for version in versions:

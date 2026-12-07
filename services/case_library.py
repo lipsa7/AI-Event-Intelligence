@@ -54,9 +54,15 @@ def describe(case: Mapping[str, Any]) -> str:
 
 
 def retrieve(story_text: str, cases: Sequence[Mapping[str, Any]] | None = None, k: int = 3,
-             embed: Any = None) -> list[dict[str, Any]]:
-    """The k cases whose mechanism description is closest to the story (embeddings when available, else words)."""
+             embed: Any = None, story_type: str = "") -> list[dict[str, Any]]:
+    """The k cases whose mechanism description is closest to the story (embeddings when available, else words).
+    v13.39 (research report of 7 Dec: "case library - version per type"): a case may carry "story_type"
+    (lawsuit, regulation, merger, export, launch, earnings); one without it counts as a lawsuit. With a story_type
+    given, only cases of that type are compared."""
     cases = list(cases if cases is not None else load())
+    if story_type and story_type != "other":
+        typed = [c for c in cases if (_clean(c.get("story_type")) or "lawsuit") == story_type]
+        cases = typed or cases   # v13.39.2: no case of this type yet - compare with all rather than none
     # v13.31.3: a case with neither a legal theory nor mechanism tags has an empty description, and an empty
     # description still gets a similarity score - so on 23 Nov untagged drafts ranked among the "past cases".
     cases = [c for c in cases if _clean(c.get("legal_theory")) or (c.get("mechanism_tags") or [])]

@@ -52,6 +52,11 @@ CODE_ITEM = (
     ("call_horizon", "forecast"), ("forecast_scheduled_event", "forecast"), ("thesis_", "concise"),
     ("case_not_in_library", "grounded_quotes"), ("no_disanalogy", "alternatives"), ("near_copy_of_existing", "not_restated"), ("model_predictable", "not_restated"),
     ("no_primary_authority", "grounded_quotes"), ("analysis_as_fact", "grounded_quotes"),
+    ("date_not_in_primary", "grounded_quotes"), ("section_not_in_primary", "grounded_quotes"),
+    ("eccn_not_in_rule", "grounded_quotes"), ("number_not_in_", "quantified"), ("percent_not_in_filing", "quantified"),
+    ("entity_not_on_list", "grounded_quotes"), ("price_not_in_snapshot", "quantified"),
+    ("benchmark_not_in_primary", "quantified"), ("snapshot_missing", "grounded_quotes"),
+    ("note_heading_missing", "grounded_quotes"), ("arithmetic_wrong", "quantified"),
     ("cites_unknown_record", "grounded_quotes"), ("deadline_beyond_horizon", "forecast"),
     ("too_close_to_existing", "not_restated"), ("restates_consensus", "not_restated"),
     ("consensus_not_quoted", "not_restated"), ("contradicted_by_source", "uncontradicted"),
@@ -150,6 +155,7 @@ def run_scorecard(gate_log: Mapping[str, Any], report: Mapping[str, Any] | None 
         "consensus_sources_per_story": round(sum(int(c.get("consensus_sources") or 0) for c in combos) / len(combos), 1) if combos else None,
         "past_cases_per_story": round(sum(int(c.get("past_cases") or 0) for c in combos) / len(combos), 1) if combos else None,
         "degraded_stories": [{"story": s, "reasons": r} for s, r in degraded_rows],
+        "by_story_type": by_story_type(combos),   # v13.39
     }
 
 
@@ -173,7 +179,34 @@ def degraded(entry: Mapping[str, Any]) -> list[str]:
             reasons.append(f"no {kind} line survived the page check")
     if "predictions" in entry and not entry.get("predictions"):
         reasons.append("predictability check had no model answers")
+    primary = _m(entry.get("primary_sources"))   # v13.39
+    if primary and int(primary.get("documents_found") or 0) and not entry.get("primary_items"):
+        reasons.append("primary documents found but none read")
     return reasons
+
+
+def by_story_type(combos: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
+    """v13.39 (research report of 7 Dec: research the types where the app scores low): per story type, how many
+    stories, candidates and kept insights, the mean rubric, and primary items read."""
+    out: dict[str, dict[str, Any]] = {}
+    for combo in combos:
+        kind = _clean(combo.get("story_type")) or "unknown"
+        row = out.setdefault(kind, {"stories": 0, "candidates": 0, "kept": 0, "scores": [], "primary_items": 0,
+                                    "degraded": 0})
+        row["stories"] += 1
+        row["kept"] += len(combo.get("kept") or [])
+        row["primary_items"] += len(combo.get("primary_items") or []) + len(combo.get("filing_items") or [])
+        row["degraded"] += 1 if degraded(combo) else 0
+        for item in list(combo.get("kept") or []) + list(combo.get("variant_dropped") or []):
+            rubric = _m(_m(item).get("rubric"))
+            if rubric:
+                row["candidates"] += 1
+                if isinstance(rubric.get("score"), (int, float)):
+                    row["scores"].append(rubric["score"])
+    for row in out.values():
+        scores = row.pop("scores")
+        row["mean_rubric"] = round(sum(scores) / len(scores), 3) if scores else None
+    return out
 
 
 def lines(card: Mapping[str, Any]) -> list[str]:
@@ -190,7 +223,11 @@ def lines(card: Mapping[str, Any]) -> list[str]:
             ] + corrected_lines(card) + ([
             f"Degraded stories ({len(card['degraded_stories'])} of {card['stories']}): "
             + "; ".join(f"{d['story']} - {', '.join(d['reasons'])}" for d in card["degraded_stories"])]
-            if card.get("degraded_stories") else [])
+            if card.get("degraded_stories") else []) + ([
+            "By story type: " + "; ".join(f"{k} - {v['stories']} stories, {v['candidates']} candidates, {v['kept']} kept, "
+                                          f"mean rubric {v['mean_rubric']}, {v['primary_items']} primary items, "
+                                          f"{v['degraded']} degraded" for k, v in _m(card.get("by_story_type")).items())]
+            if card.get("by_story_type") else [])
 
 
 def corrected_lines(card: Mapping[str, Any], accuracy_path: Path | None = None) -> list[str]:

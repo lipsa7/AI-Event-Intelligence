@@ -1,0 +1,505 @@
+{
+ "source": "Research report of 7 Dec 2026, Part 2 (scores are one rater's application of the lawsuit rubric; links taken from search results, not opened by the research)",
+ "ideas": [
+  {
+   "n": 1,
+   "story_type": "launch",
+   "outlet": "SemiAnalysis",
+   "date": "2025-01-31",
+   "url": "https://semianalysis.com/2025/01/31/deepseek-debates/",
+   "insight": "\"$6M\" is only the final run; hardware spend over $500M",
+   "score": 8,
+   "mechanism": "M1"
+  },
+  {
+   "n": 2,
+   "story_type": "launch",
+   "outlet": "Stratechery",
+   "date": "2025",
+   "url": "https://stratechery.com/2025/the-2025-stratechery-year-in-review/",
+   "insight": "OpenAI needs ads to beat Google as aggregator",
+   "score": 6,
+   "mechanism": "M11"
+  },
+  {
+   "n": 3,
+   "story_type": "launch",
+   "outlet": "Stratechery",
+   "date": "2025-10",
+   "url": "https://stratechery.com/2025/openais-windows-play/",
+   "insight": "AMD warrants show the user-owner sets terms",
+   "score": 7,
+   "mechanism": "M11"
+  },
+  {
+   "n": 4,
+   "story_type": "launch",
+   "outlet": "Stratechery",
+   "date": "2025-07-08",
+   "url": "https://stratechery.com/2025/tech-philosophy-and-ai-opportunity/",
+   "insight": "AI's money comes from scarcity, not abundance",
+   "score": 6,
+   "mechanism": "M11"
+  },
+  {
+   "n": 5,
+   "story_type": "export",
+   "outlet": "Lawfare",
+   "date": "2026",
+   "url": "https://www.lawfaremedia.org/article/trump-s-illegal-ai-chip-export-controls--and-who-can-challenge-them",
+   "insight": "Licence revenue-share is an unauthorised export tax",
+   "score": 8,
+   "mechanism": "M7"
+  },
+  {
+   "n": 6,
+   "story_type": "regulation",
+   "outlet": "Lawfare",
+   "date": "2026",
+   "url": "https://www.lawfaremedia.org/article/how-the-executive-branch-is-reshaping-ai-federalism",
+   "insight": "Order steers states without preempting them",
+   "score": 7,
+   "mechanism": "M7"
+  },
+  {
+   "n": 7,
+   "story_type": "regulation",
+   "outlet": "Institute for Law & AI",
+   "date": "2025-12",
+   "url": "https://law-ai.org/legal-obstacles-to-implementation-of-the-ai-executive-order/",
+   "insight": "Grant conditions (s.5) bite most",
+   "score": 8,
+   "mechanism": "M7"
+  },
+  {
+   "n": 8,
+   "story_type": "regulation",
+   "outlet": "Latham & Watkins",
+   "date": "2025-12",
+   "url": "https://www.lw.com/en/insights/ai-executive-order-targets-state-laws-and-seeks-uniform-federal-standards",
+   "insight": "Plan as if state laws stand short-term",
+   "score": 6,
+   "mechanism": "M7"
+  },
+  {
+   "n": 9,
+   "story_type": "regulation",
+   "outlet": "Ropes & Gray",
+   "date": "2026-03",
+   "url": "https://www.ropesgray.com/en/insights/alerts/2026/03/examining-the-landscape-and-limitations-of-the-federal-push-to-override-state-ai-regulation",
+   "insight": "Order cites preempting regulations it never names",
+   "score": 6,
+   "mechanism": "M7"
+  },
+  {
+   "n": 10,
+   "story_type": "regulation",
+   "outlet": "Delors Centre",
+   "date": "2025",
+   "url": "https://www.delorscentre.eu/en/publications/detail/publication/the-eus-digital-and-ai-omnibus",
+   "insight": "Omnibus route invites a Court of Justice challenge",
+   "score": 6,
+   "mechanism": "M16"
+  },
+  {
+   "n": 11,
+   "story_type": "regulation",
+   "outlet": "Jones Walker",
+   "date": "2026",
+   "url": "https://www.joneswalker.com/en/insights/blogs/ai-law-blog/yes-august-2-still-matters-the-eu-approved-a-high-risk-ai-delay-but-most-trans.html",
+   "insight": "Article 50 duties kept 2 Aug 2026",
+   "score": 8,
+   "mechanism": "M9"
+  },
+  {
+   "n": 12,
+   "story_type": "regulation",
+   "outlet": "Timelex via agentliability.eu",
+   "date": "2025-11-21",
+   "url": "https://agentliability.eu/articles/digital-omnibus-ai-act-delay-explained-2026",
+   "insight": "Duties may apply while delay is debated",
+   "score": 7,
+   "mechanism": "M16"
+  },
+  {
+   "n": 13,
+   "story_type": "regulation",
+   "outlet": "Skadden",
+   "date": "2025-08",
+   "url": "https://www.skadden.com/insights/publications/2025/08/eus-general-purpose-ai-obligations",
+   "insight": "Signing the Code shows compliance, not a presumption of it",
+   "score": 7,
+   "mechanism": "M9"
+  },
+  {
+   "n": 14,
+   "story_type": "merger",
+   "outlet": "Truth on the Market",
+   "date": "2026-04-09",
+   "url": "https://truthonthemarket.com/2026/04/09/acquihires-and-antitrust-when-buying-the-team-isnt-buying-the-company/",
+   "insight": "Groq deal would likely have cleared",
+   "score": 7,
+   "mechanism": "M8"
+  },
+  {
+   "n": 15,
+   "story_type": "merger",
+   "outlet": "HSF Kramer",
+   "date": "2026-05",
+   "url": "https://www.hsfkramer.com/insights/2026-05/when-is-a-transaction-that-avoids-hsr-a-transaction-for-avoidance",
+   "insight": "Rule 801.90 limits on licence-plus-hire deals",
+   "score": 8,
+   "mechanism": "M8"
+  },
+  {
+   "n": 16,
+   "story_type": "merger",
+   "outlet": "ABA Antitrust Section",
+   "date": "2025",
+   "url": "https://www.americanbar.org/groups/antitrust_law/resources/newsletters/insights-hpe-juniper-tunney-act-hearing/",
+   "insight": "Court asked if better than nothing suffices",
+   "score": 7,
+   "mechanism": "M13"
+  },
+  {
+   "n": 17,
+   "story_type": "merger",
+   "outlet": "Capitol Forum",
+   "date": "2025",
+   "url": "https://thecapitolforum.com/hpe-juniper-as-fight-between-doj-leadership-and-antitrust-division-broils/",
+   "insight": "Low bar, but process risks DOJ credibility",
+   "score": 7,
+   "mechanism": "M13"
+  },
+  {
+   "n": 18,
+   "story_type": "merger",
+   "outlet": "CEI (Alex Reinauer)",
+   "date": "2025-09-03",
+   "url": "https://cei.org/blog/messy-merger-math-and-the-congressional-fix/",
+   "insight": "FTC notices show 24% early terminations vs a claimed 25%",
+   "score": 7,
+   "mechanism": "M1"
+  },
+  {
+   "n": 19,
+   "story_type": "earnings",
+   "outlet": "Wall Street Plumber",
+   "date": "2026",
+   "url": "https://wallstreetplumber.substack.com/p/off-the-balance-sheet-is-not-off",
+   "insight": "S&P calls the guarantee contingent debt-like",
+   "score": 7,
+   "mechanism": "M2"
+  },
+  {
+   "n": 20,
+   "story_type": "earnings",
+   "outlet": "IFR",
+   "date": "2025",
+   "url": "https://www.ifre.com/ifr-awards/2340435/the-metablue-owl-deal-broken-down-off-balance-sheet-gymnastics-24-years-after-enron",
+   "insight": "Meta minus one rating, off balance sheet",
+   "score": 8,
+   "mechanism": "M2"
+  },
+  {
+   "n": 21,
+   "story_type": "earnings",
+   "outlet": "Cembalest (JPMAM)",
+   "date": "2025",
+   "url": "https://www.linkedin.com/pulse/mea-culpa-my-comments-blue-owl-spv-economics-meta-michael-cembalest-n6pbe",
+   "insight": "Guarantee declines faster than value",
+   "score": 7,
+   "mechanism": "M2"
+  },
+  {
+   "n": 22,
+   "story_type": "earnings",
+   "outlet": "Matt Turck",
+   "date": "2025-03",
+   "url": "https://www.mattturck.com/coreweave",
+   "insight": "96% of revenue committed; Microsoft 62%",
+   "score": 6,
+   "mechanism": "M3"
+  },
+  {
+   "n": 23,
+   "story_type": "earnings",
+   "outlet": "New Constructs",
+   "date": "2025-03",
+   "url": "https://www.newconstructs.com/ipo-report-valuation-rotten-to-the-core/",
+   "insight": "Debt $24.5B with $15B of unstarted leases",
+   "score": 7,
+   "mechanism": "M2"
+  },
+  {
+   "n": 24,
+   "story_type": "earnings",
+   "outlet": "ProcureFYI",
+   "date": "2025",
+   "url": "https://procurefyi.substack.com/p/coreweaves-s-1-is-finally-here-ais",
+   "insight": "Borrowing cost rides on the customer's credit",
+   "score": 6,
+   "mechanism": "M3"
+  },
+  {
+   "n": 25,
+   "story_type": "earnings",
+   "outlet": "Fast Company",
+   "date": "2026",
+   "url": "https://www.fastcompany.com/91545823/oracle-and-the-ai-booms-hidden-debt-bomb",
+   "insight": "Over $300B of $553B RPO from OpenAI",
+   "score": 6,
+   "mechanism": "M3"
+  },
+  {
+   "n": 26,
+   "story_type": "earnings",
+   "outlet": "The Register",
+   "date": "2025-11-21",
+   "url": "https://www.theregister.com/2025/11/21/oracle_ai_adventures/",
+   "insight": "Oracle CDS tripled; Moody's flags counterparty risk",
+   "score": 6,
+   "mechanism": "M4"
+  },
+  {
+   "n": 27,
+   "story_type": "earnings",
+   "outlet": "CTOL Digital",
+   "date": "2026-12",
+   "url": "https://www.ctol.digital/news/openai-revenue-shortfall-oracle-cds-record-ai-debt-contagion/",
+   "insight": "400 bp implies about 28% five-year default odds",
+   "score": 5,
+   "mechanism": "M4"
+  },
+  {
+   "n": 28,
+   "story_type": "earnings",
+   "outlet": "Moody's via DCD",
+   "date": "2026-02",
+   "url": "https://www.datacenterdynamics.com/en/news/moodys-hyperscalers-understating-risks-of-short-term-ai-dc-lease-agreements-leaving-investors-in-the-dark/",
+   "insight": "$662B unstarted leases = 113% of debt",
+   "score": 9,
+   "mechanism": "M15"
+  },
+  {
+   "n": 29,
+   "story_type": "earnings",
+   "outlet": "Moody's via Forbes",
+   "date": "2026-07-23",
+   "url": "https://www.forbes.com/sites/eriksherman/2026/07/23/big-ai-data-center-owners-are-massively-expanding-their-debt/",
+   "insight": "Six-firm lease commitments $1.2T",
+   "score": 8,
+   "mechanism": "M2"
+  },
+  {
+   "n": 30,
+   "story_type": "earnings",
+   "outlet": "SemiAnalysis",
+   "date": "2025",
+   "url": "https://newsletter.semianalysis.com/p/how-oracle-is-winning-the-ai-compute-market",
+   "insight": "Oracle's capex path hinges on OpenAI",
+   "score": 8,
+   "mechanism": "M3"
+  },
+  {
+   "n": 31,
+   "story_type": "earnings",
+   "outlet": "SemiAnalysis (X)",
+   "date": "2025-07-31",
+   "url": "https://x.com/SemiAnalysis_/status/1950999038867730764",
+   "insight": "Pause coexists with rising capex (finance leases)",
+   "score": 8,
+   "mechanism": "M1"
+  },
+  {
+   "n": 32,
+   "story_type": "earnings",
+   "outlet": "SemiAnalysis",
+   "date": "2025-11",
+   "url": "https://www.gsaglobal.org/events/wp-content/uploads/sites/10/2025/11/semianalysis_gsa-nov-2025-emtech-webinar.pdf",
+   "insight": "AI revenue grows faster than power capacity",
+   "score": 6,
+   "mechanism": "M10"
+  },
+  {
+   "n": 33,
+   "story_type": "earnings",
+   "outlet": "SemiAnalysis",
+   "date": "2026-09",
+   "url": "https://newsletter.semianalysis.com/p/the-chinese-ai-infrastructure-boom",
+   "insight": "China 24 GW vs US 56 GW",
+   "score": 7,
+   "mechanism": "M12"
+  },
+  {
+   "n": 34,
+   "story_type": "earnings",
+   "outlet": "SemiAnalysis",
+   "date": "",
+   "url": "https://newsletter.semianalysis.com/p/to-boldly-go-the-case-for-space-datacenters",
+   "insight": "Grid reserve fell from 70.2 GW to 18.3 GW",
+   "score": 7,
+   "mechanism": "M10"
+  },
+  {
+   "n": 35,
+   "story_type": "earnings",
+   "outlet": "Grid Strategies",
+   "date": "2025-11",
+   "url": "https://gridstrategiesllc.com/wp-content/uploads/Grid-Strategies-National-Load-Growth-Report-2025.pdf",
+   "insight": "Utilities may overstate datacenter load by about 25 GW",
+   "score": 8,
+   "mechanism": "M1"
+  },
+  {
+   "n": 36,
+   "story_type": "earnings",
+   "outlet": "Epoch AI",
+   "date": "2026",
+   "url": "https://epoch.ai/data-insights/company-spending-breakdown",
+   "insight": "Compute is 54-62% of lab costs",
+   "score": 8,
+   "mechanism": "M12"
+  },
+  {
+   "n": 37,
+   "story_type": "earnings",
+   "outlet": "Epoch AI",
+   "date": "2026",
+   "url": "https://epoch.ai/data-insights/hyperscalers-control-most-compute",
+   "insight": "Five hyperscalers hold 71% of AI compute",
+   "score": 7,
+   "mechanism": "M12"
+  },
+  {
+   "n": 38,
+   "story_type": "earnings",
+   "outlet": "Epoch AI",
+   "date": "2025-04-23",
+   "url": "https://epoch.ai/publications/trends-in-ai-supercomputers",
+   "insight": "Supercomputer performance doubles every 9 months",
+   "score": 7,
+   "mechanism": "M12"
+  },
+  {
+   "n": 39,
+   "story_type": "export",
+   "outlet": "CSIS (Gregory Allen)",
+   "date": "2025-03-07",
+   "url": "https://www.csis.org/analysis/deepseek-huawei-export-controls-and-future-us-china-ai-race",
+   "insight": "Huawei/SMIC yield about 20%, not 40%",
+   "score": 8,
+   "mechanism": "M10"
+  },
+  {
+   "n": 40,
+   "story_type": "export",
+   "outlet": "CSIS",
+   "date": "2026",
+   "url": "https://www.csis.org/blogs/perspectives-innovation/export-controls-national-security-tool-or-industrial-policy-lever",
+   "insight": "China customs blocked licensed H200s",
+   "score": 8,
+   "mechanism": "M14"
+  },
+  {
+   "n": 41,
+   "story_type": "export",
+   "outlet": "CSIS Back & Forth",
+   "date": "2025",
+   "url": "https://www.csis.org/analysis/back-forth-5-do-export-controls-erode-united-states-lead-or-protect-it",
+   "insight": "Trading controls for concessions weakens them",
+   "score": 6,
+   "mechanism": "M5"
+  },
+  {
+   "n": 42,
+   "story_type": "export",
+   "outlet": "CSIS",
+   "date": "",
+   "url": "https://www.csis.org/analysis/understanding-us-allies-current-legal-authority-implement-ai-and-semiconductor-export",
+   "insight": "Allies lack FDPR and Entity List equivalents",
+   "score": 7,
+   "mechanism": "M6"
+  },
+  {
+   "n": 43,
+   "story_type": "export",
+   "outlet": "CSIS",
+   "date": "2026",
+   "url": "https://www.csis.org/analysis/chinas-localization-drive-semiconductors-gains-impetus-allied-chip-export-controls",
+   "insight": "Chinese fabs designing out US tools",
+   "score": 6,
+   "mechanism": "M14"
+  },
+  {
+   "n": 44,
+   "story_type": "export",
+   "outlet": "CSIS (Baskaran)",
+   "date": "2026-04",
+   "url": "https://www.csis.org/analysis/rare-earth-export-restrictions-one-year-later",
+   "insight": "US imports never recovered; EU's did",
+   "score": 8,
+   "mechanism": "M14"
+  },
+  {
+   "n": 45,
+   "story_type": "export",
+   "outlet": "CSIS",
+   "date": "2026",
+   "url": "https://www.csis.org/analysis/one-year-after-busan-has-china-kept-its-rare-earth-promises",
+   "insight": "Post-truce exports down only 2.5%",
+   "score": 8,
+   "mechanism": "M5"
+  },
+  {
+   "n": 46,
+   "story_type": "export",
+   "outlet": "Jones Day",
+   "date": "2025-10",
+   "url": "https://www.jonesday.com/en/insights/2025/10/china-imposes-extraterritorial-export-control-measures-over-rare-earth-items",
+   "insight": "China copies de minimis, FDPR, 50% rule",
+   "score": 8,
+   "mechanism": "M6"
+  },
+  {
+   "n": 47,
+   "story_type": "export",
+   "outlet": "Squire Patton Boggs",
+   "date": "2025-11",
+   "url": "https://www.squirepattonboggs.com/insights/publications/bis-issues-one-year-suspension-of-affiliates-rule-expansion/",
+   "insight": "Affiliates pause traded for rare-earth pause",
+   "score": 8,
+   "mechanism": "M5"
+  },
+  {
+   "n": 48,
+   "story_type": "export",
+   "outlet": "Covington",
+   "date": "2025-10",
+   "url": "https://www.cov.com/en/news-and-insights/insights/2025/10/suspended-for-one-year-us-department-of-commerce-expansion-of-end-user-controls-to-cover-affiliates-of-certain-listed-entities",
+   "insight": "Rule covers ownership, not control (FAQ 43)",
+   "score": 7,
+   "mechanism": "M9"
+  },
+  {
+   "n": 49,
+   "story_type": "export",
+   "outlet": "WilmerHale",
+   "date": "2025-05-15",
+   "url": "https://www.wilmerhale.com/en/insights/client-alerts/20250515-us-export-controls-on-ai-diffusion-officially-paused-but-new-guidance-elevates-risk-for-ai-related-exports",
+   "insight": "Rescission paired with guidance that raises risk",
+   "score": 7,
+   "mechanism": "M9"
+  },
+  {
+   "n": 50,
+   "story_type": "merger",
+   "outlet": "Hughes Hubbard",
+   "date": "2025-09",
+   "url": "https://www.hugheshubbard.com/news-insights/insights/court-issues-remedies-ruling-in-united-states-v-google-search-case",
+   "insight": "Exclusive defaults banned; paid placement allowed",
+   "score": 7,
+   "mechanism": "M9"
+  }
+ ]
+}

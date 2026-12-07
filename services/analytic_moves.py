@@ -25,7 +25,7 @@ from __future__ import annotations
 import re
 from typing import Any, Mapping, Sequence
 
-VERSION = "analytic-moves-v1"
+VERSION = "analytic-moves-v2"   # v13.39: 13 mechanisms for five more story types
 MAX_MOVES = 4
 
 _LEGAL = re.compile(r"\b(sue[sd]?|lawsuit|complaint|court|judge|ruling|settle(?:d|ment)|injunction|statute|act\b|"
@@ -97,6 +97,76 @@ MOVES: dict[str, dict[str, str]] = {
         "source": "AnalysisBank absent-mechanism signals; Hobart",
         "instruction": "Identify what the filing, ruling or rule conspicuously does not contain (no damages figure, "
                        "no compliance date, no named enforcer) and explain why that gap matters for a named party."},
+    # v13.39 (research report of 7 Dec, 50 top expert ideas across regulations, mergers, export controls,
+    # launches and earnings): the mechanisms the app lacked, ranked by frequency x average score. M4
+    # (market-implied probability) is left out on the report's advice (no free official data; best example 5/10);
+    # M13 (review scope) is covered by the procedure sheet.
+    "off_balance": {
+        "source": "Moody's on hyperscaler leases; IFR and S&P on Meta-Blue Owl; New Constructs on CoreWeave",
+        "instruction": "Read the lease, guarantee and variable-interest notes in FROM THE PRIMARY DOCUMENTS or the "
+                       "XBRL facts: add commitments not yet started, guarantees and maximum exposure to the reported "
+                       "debt, and say who really carries the risk. Example: debt kept off the tenant's books still "
+                       "rests on the tenant's guarantee, so lenders are really lending to the tenant."},
+    "what_didnt_move": {
+        "source": "Jones Walker on the AI Act delay; Covington, WilmerHale on BIS rules",
+        "instruction": "When part of a rule is delayed, rescinded or remedied, list every obligation, mark which ones "
+                       "the amending text names, and say which still apply on the old terms (use a CFRDIFF record "
+                       "when there is one). Example: a delay to the heaviest duties left the disclosure duties on the "
+                       "original date, so a product team still had to ship labels first."},
+    "authority_test": {
+        "source": "Lawfare on chip-licence fees; Institute for Law & AI on the state-law executive order",
+        "instruction": "For a government action that is not a court ruling (an order, a grant condition, a licence "
+                       "condition, a policy statement), name the actual instrument, the legal test that decides "
+                       "whether it binds, and who has standing to challenge it; rank the levers by real bite. Example: "
+                       "an order that cannot itself override local laws still bites through grant conditions."},
+    "decompose_number": {
+        "source": "SemiAnalysis on DeepSeek's cost; CEI recomputing early terminations; Grid Strategies",
+        "instruction": "Take the striking headline number, find in the primary document exactly what it covers and "
+                       "what it leaves out, and rebuild the fuller figure from the document's own inputs (show the "
+                       "arithmetic). Example: the cited cost covered only the final training run at a rental rate, not "
+                       "owned hardware or failed experiments."},
+    "supply_census": {
+        "source": "SemiAnalysis site census; Epoch AI compute hubs",
+        "instruction": "Test an aggregate claim about capacity (chips, megawatts, facilities) by counting from the "
+                       "records unit by unit, and say how far the count is from the headline and why."},
+    "concentration_chain": {
+        "source": "Matt Turck and New Constructs on CoreWeave; SemiAnalysis on Oracle",
+        "instruction": "When one customer is a large share of revenue or backlog, chain the supplier's credit and "
+                       "growth to that customer's ability to pay, and name the customer's funding milestone to watch. "
+                       "Example: when a single buyer dominates the backlog, the supplier's bond prices track that "
+                       "buyer's fundraising."},
+    "linked_clocks": {
+        "source": "Squire Patton Boggs and CSIS on the Affiliates Rule and rare-earth suspensions",
+        "instruction": "When two measures were suspended in the same bargain, link their expiry dates, forecast that "
+                       "they expire or extend together, and give the date that resolves it."},
+    "receiver_response": {
+        "source": "CSIS on licensed chips refused at the receiving customs; rare-earth imports a year on",
+        "instruction": "When a control is relaxed or tightened, check the receiving side's response (customs, "
+                       "buy-local guidance, substitution) before forecasting sales or supply. Example: licences were "
+                       "granted, but the receiving customs authority refused entry."},
+    "physical_bound": {
+        "source": "SemiAnalysis on grid reserves; CSIS on chip yields",
+        "instruction": "Check the plan against its physical limit (power, wafers, yield, grid connection) using the "
+                       "records, and say which limit binds first and when."},
+    "mirror_rule": {
+        "source": "Jones Day on China's extraterritorial controls; CSIS on allies' authorities",
+        "instruction": "When a rival copies a control tool, map each clause to the original (de minimis share, "
+                       "foreign-direct-product rule, ownership rule) and name who lacks an equivalent or now faces "
+                       "demands from both sides."},
+    "threshold_structuring": {
+        "source": "HSF Kramer on HSR avoidance (16 CFR 801.90); Truth on the Market on acqui-hires",
+        "instruction": "When a deal is shaped as a licence, a minority stake or a hiring, test it separately against "
+                       "the filing rule's avoidance clause and the substantive harm test - the answers can differ - "
+                       "and name who could act afterwards."},
+    "readiness_slip": {
+        "source": "Timelex and Delors Centre on the AI Act omnibus",
+        "instruction": "When duties depend on standards, guidance or authorities that do not exist yet, check each "
+                       "dependency's status, forecast the slip, and flag the window where a duty applies while the "
+                       "delay is still being debated."},
+    "term_mismatch": {
+        "source": "Moody's on short data-centre leases against chip life",
+        "instruction": "Compare the contract term with the asset's useful life and mark each renewal date as a "
+                       "spending decision for a named party."},
 }
 
 STRUCTURE = (
@@ -105,6 +175,78 @@ STRUCTURE = (
     "rival were true - not a step that happens in almost every case; (6) what would change your mind. 150-300 "
     "words, plain words, no coined labels. Strategic, legal and non-financial points count; a bearish conclusion "
     "is fine. Every fact comes from the records; quote the words each mechanism step rests on.")
+
+
+# v13.39: trigger words of the new mechanisms (research report of 7 Dec)
+_TRIGGERS: dict[str, re.Pattern[str]] = {
+    "off_balance": re.compile(r"\b(lease[sd]?|special purpose vehicle|spv|joint venture|off[- ]balance|guarantee[sd]?|"
+                              r"variable interest|financing vehicle|private credit)\b", re.I),
+    "what_didnt_move": re.compile(r"\b(delay(?:s|ed)?|postpone[sd]?|rescind(?:s|ed)?|rescission|suspend(?:s|ed)?|"
+                                  r"suspension|pause[sd]?|amend(?:s|ed|ment)?|omnibus|remed(?:y|ies)|carve[- ]outs?)\b", re.I),
+    "authority_test": re.compile(r"\b(executive order|grant conditions?|funding conditions?|licen[cs]e conditions?|"
+                                 r"revenue[- ]share|policy statement|preempt\w*|task force|condition(?:s|ed)? on)\b", re.I),
+    "decompose_number": re.compile(r"\b(cost(?:s|ing)? (?:only|just)|trained for|training cost|price cut|capex|"
+                                   r"capital expenditure|per million tokens|headline|claims? (?:of|that)|share of deals)\b", re.I),
+    "supply_census": re.compile(r"\b(gigawatts?|\bgw\b|megawatts?|data ?cent(?:er|re)s?|clusters?|gpus?|chips? shipped|"
+                                r"capacity)\b", re.I),
+    "concentration_chain": re.compile(r"\b(largest customer|single customer|customer concentration|% of (?:its |our )?"
+                                      r"revenue|backlog|remaining performance obligations?|rpo|anchor tenant)\b", re.I),
+    "linked_clocks": re.compile(r"\b(truce|in exchange for|reciprocal|both sides|suspension (?:until|through)|"
+                                r"extended (?:to|until)|one[- ]year (?:pause|suspension))\b", re.I),
+    "receiver_response": re.compile(r"\b(customs|import ban|buy local|domestic alternatives?|substitut\w*|"
+                                    r"localization|self[- ]sufficien\w*|retaliat\w*)\b", re.I),
+    "physical_bound": re.compile(r"\b(power|grid|interconnect\w*|yield|wafers?|fab capacity|electricity|substations?)\b", re.I),
+    "mirror_rule": re.compile(r"\b(extraterritorial|mirror\w*|copies|copied|modelled on|modeled on|its own entity list|"
+                              r"unreliable entity|countermeasures?)\b", re.I),
+    "threshold_structuring": re.compile(r"\b(acqui-?hires?|licen[cs]e[- ]and[- ]hire|non-exclusive licen[cs]e|"
+                                        r"minority (?:stake|investment)|reverse acqui|hsr|avoid(?:s|ed|ance)? (?:of )?"
+                                        r"(?:review|filing))\b", re.I),
+    "readiness_slip": re.compile(r"\b(standards? (?:not|are not|aren't) ready|harmoni[sz]ed standards?|guidance "
+                                 r"(?:delayed|missing)|not yet designated|implementing acts?|codes? of practice)\b", re.I),
+    "term_mismatch": re.compile(r"\b(lease terms?|useful life|renewal|depreciat\w*|short[- ]term leases?)\b", re.I),
+}
+# report rank 1-15 by frequency x average score (M2 37.0 ... M15 9.0), scaled to the existing strengths
+_BASE = {"off_balance": 3.0, "what_didnt_move": 3.0, "authority_test": 2.9, "decompose_number": 2.7,
+         "supply_census": 2.4, "concentration_chain": 2.2, "linked_clocks": 2.0, "receiver_response": 2.0,
+         "physical_bound": 1.8, "mirror_rule": 1.5, "threshold_structuring": 1.5, "readiness_slip": 1.3,
+         "term_mismatch": 1.2}
+# a mechanism needs its story type's kind of story (or its primary data) to fire
+_TYPES = {"off_balance": {"earnings", "merger"}, "what_didnt_move": {"regulation", "export", "merger"},
+          "authority_test": {"regulation", "export"}, "decompose_number": {"launch", "earnings", "merger", "regulation"},
+          "supply_census": {"earnings", "launch", "export"}, "concentration_chain": {"earnings"},
+          "linked_clocks": {"export"}, "receiver_response": {"export"}, "physical_bound": {"earnings", "launch", "export"},
+          "mirror_rule": {"export"}, "threshold_structuring": {"merger"}, "readiness_slip": {"regulation"},
+          "term_mismatch": {"earnings"}}
+
+
+def type_signals(text: str, view: Mapping[str, Any], records: Sequence[Mapping[str, Any]]) -> dict[str, float]:
+    """v13.39: strength of each new mechanism - its trigger words, the story's type, and whether the primary
+    data it needs is in the records (XBRL facts, a CFR diff, primary-document items)."""
+    from services import story_types
+    kind = view.get("story_type") or story_types.classify(view)
+    try:   # v13.40.1: a legal story is a lawsuit here too (as in the checks, v13.39.2)
+        from services import variant_view
+        if variant_view.is_legal_story(view):
+            kind = "lawsuit"
+    except Exception:
+        pass
+    primary = [r for r in records or [] if isinstance(r, Mapping) and str(r.get("evidence_id", "")).startswith("EVID-PRIMARY-")]
+    has_xbrl = any("-XBRL-" in str(r.get("evidence_id")) for r in primary)
+    has_diff = any("-CFRDIFF-" in str(r.get("evidence_id")) for r in primary)
+    out = {}
+    for move, pattern in _TRIGGERS.items():
+        hits = len(pattern.findall(text))
+        if not hits or kind not in _TYPES[move]:
+            continue
+        value = _BASE[move] * min(1.0, 0.5 + hits / 4)
+        if primary:
+            value += 0.5
+        if move in {"off_balance", "concentration_chain", "term_mismatch"} and has_xbrl:
+            value += 0.5
+        if move == "what_didnt_move" and has_diff:
+            value += 1.0
+        out[move] = round(value, 2)
+    return out
 
 
 def _text(view: Mapping[str, Any], records: Sequence[Mapping[str, Any]]) -> str:
@@ -139,6 +281,10 @@ def signals(view: Mapping[str, Any], records: Sequence[Mapping[str, Any]]) -> di
     }
     if view.get("actors"):
         out["constraints"] += 0.5
+    try:   # v13.39: mechanisms for regulation, merger, export, launch and earnings stories
+        out.update(type_signals(text, view, records))
+    except Exception:
+        pass
     # v13.35: moves learned from missed expert points (services/move_library.py), matched by trigger words
     try:
         from services import move_library
@@ -161,7 +307,8 @@ def select(view: Mapping[str, Any], records: Sequence[Mapping[str, Any]], limit:
     strength = signals(view, records)
     ranked = [name for name, value in sorted(strength.items(), key=lambda kv: -kv[1]) if value > 0]
     chosen = ranked[:limit]
-    anchors = [m for m in ("mechanism_explainer", "sizing", "follow_the_money") if strength.get(m, 0) > 0]
+    anchors = [m for m in ("mechanism_explainer", "sizing", "follow_the_money", "decompose_number", "off_balance",
+                           "what_didnt_move") if strength.get(m, 0) > 0]
     if anchors and not set(chosen) & set(anchors):
         chosen = chosen[:limit - 1] + [anchors[0]]
     # v13.35: a learned move that matched always gets a slot (it is what the held-out test measures); it takes

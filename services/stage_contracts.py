@@ -36,7 +36,11 @@ except ImportError:   # pydantic 1
 DEGRADED_RUN_SHARE = 0.20
 PUBLIC_RECORD = re.compile(r"(https?://|docket|court|filing|order|ruling|register|sec\b|edgar|agency|commission|"
                            r"attorney general|press release|statement|announc|official|legislat|bill|statute|"
-                           r"polymarket|kalshi|metaculus|website|report)", re.I)
+                           r"polymarket|kalshi|metaculus|website|report|"
+                          # v13.39: each story type's resolution record (research report of 7 Dec)
+                          r"federal register|official journal|eur-lex|ecfr|10-k|10-q|8-k|s-1|xbrl|earnings|price page|"
+                          r"pricing page|model card|system card|licen[cs]e|entity list|screening list|early termination|"
+                          r"consent decree|tunney|customs|mofcom|bis\b|arxiv|hugging ?face|leaderboard|docket|regulations\.gov)", re.I)
 
 
 def on() -> bool:
@@ -144,9 +148,18 @@ def story_problems(view: Mapping[str, Any], legal: bool) -> list[str]:
         reasons.append("filings found but none read")
     if "claims" in view and not view.get("claims"):
         reasons.append("no consensus claims")
+    # v13.39: a regulation, merger, export, launch or earnings story whose primary documents were found but none read
+    primary = view.get("primary_receipt") if isinstance(view.get("primary_receipt"), Mapping) else {}
+    if primary and int(primary.get("documents_found") or 0) and not view.get("primary"):
+        reasons.append("primary documents found but none read")
     return reasons
 
 
+# v13.39.2: a source that could not be read is reported but does not withhold the whole run - only a broken stage
+# (no consensus claims) does. Otherwise one unreachable site in a few stories hid every insight of the run.
+SOFT_REASONS = {"filings found but none read", "primary documents found but none read"}
+
+
 def run_degraded(stories: Sequence[Sequence[str]]) -> bool:
-    stories = list(stories)
+    stories = [[r for r in s if r not in SOFT_REASONS] for s in stories]
     return bool(stories) and sum(1 for s in stories if s) / len(stories) > DEGRADED_RUN_SHARE

@@ -39,6 +39,14 @@ DEFAULT_BLOCK = (
     "techpolicy.press", "lawfaremedia.org", "lawfareblog.com", "cloudsecurityalliance.org", "iapp.org",
     "haynesboone.com", "fourweekmba.com", "platformer.news", "thenextweb.com", "texaspolicy.com", "omm.com",
     "troutman.com", "news.bloomberglaw.com", "bloomberglaw.com",
+    # v13.39: the expert outlets of the research report of 7 Dec (regulation, merger, export, launch, earnings).
+    # News sites that only reported an expert's finding (DatacenterDynamics, Forbes, The Register, Fast Company)
+    # are not blocked: blocking them would remove ordinary news for every story.
+    "joneswalker.com", "law-ai.org", "delorscentre.eu", "hsfkramer.com", "americanbar.org", "truthonthemarket.com",
+    "cei.org", "squirepattonboggs.com", "jonesday.com", "csis.org", "semianalysis.com", "stratechery.com",
+    "newconstructs.com", "mattturck.com", "gridstrategiesllc.com", "epoch.ai", "cov.com", "wilmerhale.com",
+    "hugheshubbard.com", "thecapitolforum.com", "ropesgray.com", "agentliability.eu", "ifre.com", "lw.com",
+    "skadden.com", "wallstreetplumber.substack.com", "procurefyi.substack.com", "ctol.digital",
 )
 URL_KEYS = ("url", "source_url", "link", "uri")
 SITE_KEYS = ("title", "source_title", "source", "source_name", "site", "domain", "source_domain")

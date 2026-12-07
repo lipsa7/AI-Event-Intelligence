@@ -123,7 +123,7 @@ def _retry_after(head: Mapping[str, str]) -> float:
 
 
 def _get(url: str, hdrs: Mapping[str, str], sleep: Callable[[float], None] = time.sleep,
-         retries: int = RETRIES) -> tuple[int, dict[str, str], bytes, str]:
+         retries: int = RETRIES, max_bytes: int = MAX_BYTES) -> tuple[int, dict[str, str], bytes, str]:
     """(status, headers, body, final_url), retrying 429/5xx with exponential backoff and Retry-After."""
     import requests
     status, head, body, final = 0, {}, b"", url
@@ -133,7 +133,7 @@ def _get(url: str, hdrs: Mapping[str, str], sleep: Callable[[float], None] = tim
         body = b""
         for chunk in response.iter_content(65536):
             body += chunk
-            if len(body) > MAX_BYTES:
+            if len(body) > max_bytes:
                 raise ValueError("document too large")
         if status not in RETRYABLE or attempt == retries - 1:
             break

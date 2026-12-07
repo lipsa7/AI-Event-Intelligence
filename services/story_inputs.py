@@ -49,6 +49,52 @@ def build(orch: Any, labels: Sequence[str], rows: Sequence[Any], analysis: Seque
                                                  ensure_ascii=False))
     except Exception as error:
         logger.info("filings failed: %s", type(error).__name__)
+    # v13.39 (research report of 7 Dec): regulation, merger, export, launch and earnings stories read their own
+    # primary document (services/primary_sources.py) and get prior cases of the same kind.
+    try:
+        from services import story_types
+        view["story_type"] = story_types.classify({"labels": " ".join(labels), "consensus": view.get("consensus"),
+                                                   "claims": list(view.get("claims") or [])
+                                                   + [_clean(_as_mapping(r).get("text"))[:300] for r in rows[:12]]})
+        from services import variant_view
+        if variant_view.is_legal_story(view):   # v13.39.2: a legal story is checked as a lawsuit
+            view["story_type"] = "lawsuit"
+    except Exception as error:
+        view["story_type"] = "other"
+        logger.info("story type failed: %s", type(error).__name__)
+    if view["story_type"] not in {"lawsuit", "other"}:
+        try:
+            from services import primary_sources
+            if primary_sources.on():
+                got = primary_sources.build(view["story_type"], list(labels), rows, list(view.get("story_names") or []),
+                                            ask=lambda p: orch._ask_briefing_model(p, schema=primary_sources.SCHEMA))
+                view["primary"] = got["records"][: orch.FILING_RECORDS_MAX * 2]
+                view["primary_block"] = got["block"]
+                view["primary_receipt"] = got["receipt"]
+                extra_records += view["primary"]
+                logger.info("primary_sources=%s", json.dumps({"developments": list(labels)[:2], "receipt": got["receipt"]},
+                                                             ensure_ascii=False, default=str))
+        except Exception as error:
+            logger.info("primary sources failed: %s", type(error).__name__)
+        try:
+            from services import legal_context
+            helper = orch._grounded_helper()
+            if legal_context.on() and helper and hasattr(helper, "answer"):
+                prior = legal_context.precedents(view["story_type"], list(labels), helper.answer)
+                from services import source_verify
+                if source_verify.on() and prior:
+                    prior, check = source_verify.verify_records(prior)
+                    view["precedent_check"] = {k: v for k, v in check.items() if k != "context_only"}
+                view["precedents"] = prior
+                view["precedent_block"] = legal_context.precedent_block(prior)
+                extra_records += prior
+        except Exception as error:
+            logger.info("precedents failed: %s", type(error).__name__)
+    try:   # v13.39.1: flag self-reported, model-estimated, second-hand or interested sources for the writer
+        from services import source_tiers
+        view["source_caveat_block"] = source_tiers.caveat_block(list(rows) + list(extra_records))
+    except Exception as error:
+        logger.info("source caveats failed: %s", type(error).__name__)
     try:
         from services import procedure_sheet
         sheet = procedure_sheet.build(story_words + " " + " ".join(_clean(r.get("text")) for r in extra_records))
@@ -87,11 +133,12 @@ def build(orch: Any, labels: Sequence[str], rows: Sequence[Any], analysis: Seque
         view["unverified_block"] = "\n\n".join(b for b in (view.get("unverified_block"), view["filings_unverified_block"]) if b)
     try:
         from services import clause_findings
-        if clause_findings.on() and view.get("filings"):
+        clauses = list(view.get("filings") or []) + list(view.get("primary") or [])   # v13.39.1: every type
+        if clause_findings.on() and clauses:
             context_lines = [f"[{_clean(r.get('evidence_id'))}] {_clean(r.get('text'))[:240]}"
                              for r in (rows[:6] + list(view.get("parallel") or [])[:3] + list(view.get("actors") or [])[:2])
                              if isinstance(r, Mapping)]
-            worked = clause_findings.run(view["filings"], list(labels),
+            worked = clause_findings.run(clauses, list(labels),
                                          lambda p: orch._ask_briefing_model(p, schema=clause_findings.SCHEMA),
                                          context_lines)
             view["findings"] = worked["findings"]

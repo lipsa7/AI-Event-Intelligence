@@ -74,7 +74,9 @@ def test_procedure_sheet_attaches_only_matching_rules_and_says_it_is_unchecked()
     ids = sheet["receipt"]["entries"]
     assert any("FL-TEMP-INJUNCTION" in i for i in ids) and not any("TX-TEMP" in i for i in ids)
     assert "not yet checked by a lawyer" in sheet["records"][0]["text"] and "1.610" in sheet["records"][0]["text"]
-    assert procedure_sheet.build("Nvidia reports quarterly earnings")["records"] == []
+    # v13.39: an earnings story now gets the company-reporting entry, and nothing from the lawsuit sheet
+    ids = procedure_sheet.build("Nvidia reports quarterly earnings")["receipt"]["entries"]
+    assert len(ids) == 1 and "US-SEC-REPORTING" in ids[0]
 
 
 def test_aggregate_averages_log_odds_and_pushes_away_from_half():

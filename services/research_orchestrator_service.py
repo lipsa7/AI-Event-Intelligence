@@ -17510,6 +17510,12 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
             exa_contents.reset_run_budget()
         except Exception:
             pass
+        try:   # v13.40.1: Wayback (20) and Jina (15) lookups are per run; without this a second run in the same
+            # app session had none left (services/document_fetch.py)
+            from services import document_fetch
+            document_fetch.reset()
+        except Exception:
+            pass
         self._register_alternate_google_search()
         raw = _clean(os.getenv(self.CALL_CAP_ENV))
         self._call_cap = None
@@ -18368,7 +18374,10 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
             from services import case_library, semantic_novelty as _sn
             service = _sn._service()
             story_text = " ".join(list(labels) + [_clean(_as_mapping(r).get("text"))[:400] for r in rows[:12]])
-            view["cases"] = case_library.retrieve(story_text, embed=service.similarities if service else None)
+            from services import story_types as _st   # v13.39: past cases of the same story type
+            view["cases"] = case_library.retrieve(story_text, embed=service.similarities if service else None,
+                                                  story_type=("lawsuit" if variant_view.is_legal_story(view)
+                                                              else _st.classify({"labels": story_text})))
             # v13.32 (report of 23 Nov, item 1): the library's mechanical outside view - time to a recorded
             # outcome over the whole library and the retrieved cases, and their similarity-weighted outcomes.
             view["library_outside_view"] = case_library.outside_view(view["cases"])
@@ -18526,12 +18535,17 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
         sentence = variant_view.thesis_of(_clean(item.get("insight") or item.get("text")))
         if not sentence:
             return None
-        try:
-            answer = self._ask_briefing_model(variant_view.shorten_prompt(sentence, variant_view.THESIS_MAX_WORDS))
-        except Exception as error:
-            logger.info("thesis shorten failed: %s", type(error).__name__)
-            return None
-        return variant_view.apply_short_thesis(item, answer, variant_view.THESIS_MAX_WORDS)
+        # v13.40: a second, tighter try when the first answer is still too long (the 23 Nov run: 5 of 8 failed length)
+        for target in (variant_view.THESIS_MAX_WORDS, variant_view.THESIS_MAX_WORDS - 5):
+            try:
+                answer = self._ask_briefing_model(variant_view.shorten_prompt(sentence, target))
+            except Exception as error:
+                logger.info("thesis shorten failed: %s", type(error).__name__)
+                return None
+            shorter = variant_view.apply_short_thesis(item, answer, variant_view.THESIS_MAX_WORDS)
+            if shorter is not None:
+                return shorter
+        return None
 
     @staticmethod
     def _route_ready_first(items: list[dict[str, Any]], records: Sequence[Any] = ()) -> list[dict[str, Any]]:
@@ -18595,8 +18609,12 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
             if perception_on else []
         from services import quality_scorecard
 
-        from services import source_tiers, stage_contracts
+        from services import source_tiers, stage_contracts, story_types, type_checks
         legal_story = variant_view.is_legal_story(view)
+        story_type = _clean(view.get("story_type")) or story_types.classify(view)   # v13.39
+        if legal_story:   # v13.39.2: a lawsuit mentioning revenue or a regulation is still checked as a lawsuit
+            story_type = "lawsuit"
+        entry["story_type"] = story_type
 
         def rule_problems(candidate: Mapping[str, Any]) -> list[str]:
             # v13.28.3: + a routine-step forecast and a figure taken from another story's record.
@@ -18608,7 +18626,10 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                     + (variant_view.analyst_problems(candidate, view, records) if perception_on else [])
                     # v13.37: source tiers (legal premises on primary authority) and stage contracts (cited
                     # records exist, deadline within the horizon) - research report of 6 Dec, 2b and 1a-1b
-                    + (source_tiers.problems(candidate, records, legal_story) if perception_on else [])
+                    + (source_tiers.problems(candidate, records, legal_story, story_type) if perception_on else [])
+                    # v13.39: the story type's own proof check (dates, sections, ECCNs, figures against the
+                    # cited primary documents - research report of 7 Dec, A4-E4)
+                    + (type_checks.problems(candidate, records, story_type) if perception_on else [])
                     + stage_contracts.candidate_problems(candidate, records,
                                                          max_days=variant_view.MAX_HORIZON_DAYS))
 
@@ -18648,6 +18669,9 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
             meta["judged_by"] = judged_by
             item["metadata"] = meta
             problems = rule_problems(item)
+            if "case_not_in_library" in problems:   # v13.40: remove the unknown case, keep the insight
+                item = variant_view.drop_unknown_case(item, view)
+                problems = rule_problems(item)
             if any(p.startswith("thesis_") for p in problems):
                 # v13.31: length is fixed by a short call on the thesis sentence alone, then counted by code.
                 shorter = self._shorten_thesis(item)
@@ -18657,6 +18681,14 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                 repaired = self._variant_repair(item, problems, repair_lines)
                 if repaired is not None:
                     item, problems = repaired, rule_problems(repaired)
+            if variant_view.only_mechanical(problems):
+                # v13.40: what is left is mechanical (length, forecast window, a figure or date not as in the
+                # record) - one more focused repair on exactly those, instead of dropping the idea.
+                again = self._variant_repair(item, problems, repair_lines)
+                if again is not None:
+                    again_problems = rule_problems(again)
+                    if len(again_problems) < len(problems):
+                        item, problems = again, again_problems
             if story_degraded:
                 problems.append("story_inputs_degraded")
             if not problems and perception_on:
@@ -19085,6 +19117,9 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                 entry["timeline"] = [{k: it.get(k) for k in ("who", "what", "date", "status", "status_date", "kind")}
                                      for it in view.get("timeline") or []]
                 entry["filings"] = _as_mapping(view.get("filings_receipt"))   # v13.33
+                entry["primary_sources"] = _as_mapping(view.get("primary_receipt"))   # v13.39
+                entry.setdefault("story_type", _clean(view.get("story_type")) or "other")
+                entry["primary_items"] = [_clean(r.get("text"))[:400] for r in view.get("primary") or []]
                 entry["filing_items"] = [_clean(r.get("text"))[:400] for r in view.get("filings") or []]
                 entry["procedure"] = [_clean(r.get("evidence_id")) for r in view.get("procedure") or []]
                 entry["legal_context"] = _as_mapping(view.get("legal_context_receipt"))   # v13.34

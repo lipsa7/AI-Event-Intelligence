@@ -19,7 +19,7 @@ from __future__ import annotations
 import hashlib
 from typing import Any, Mapping, Sequence
 
-VERSION = "procedure-sheet-v1"
+VERSION = "procedure-sheet-v2"   # v13.39: eight entries for regulation, merger, export, launch and earnings stories
 REVIEWED = ""   # e.g. "checked by <name>, <date>" once a lawyer has read every entry
 
 ENTRIES: tuple[dict[str, Any], ...] = (
@@ -124,6 +124,106 @@ ENTRIES: tuple[dict[str, Any], ...] = (
          "Public safety claims ('safe', 'protects teens') are representations that can be tested against the "
          "company's own internal records in discovery."),
      "sources": ("State UDAP statutes (e.g. Tex. Bus. & Com. Code s. 17.47; Fla. Stat. s. 501.207)",)},
+    # v13.39 (research report of 7 Dec, "which existing stages ... need a per-type version"): procedure for the
+    # other story types. Same caveat: written from the report and general knowledge, not checked by a lawyer.
+    {"id": "US-APA-RULEMAKING",
+     "triggers": (("proposed rule", "final rule", "interim final", "rulemaking", "rule making", "notice of proposed",
+                   "federal register"),),
+     "title": "US agency rulemaking",
+     "lines": (
+         "Stages: proposed rule (a Notice of Proposed Rulemaking opens public comment) -> final rule -> effective "
+         "date; an interim final rule takes effect before comment is taken.",
+         "The agency must have authority from a statute and, for most rules, give notice and take comment "
+         "(5 U.S.C. 553); a rule can be challenged in court as beyond that authority or as arbitrary.",
+         "Congress can disapprove a new rule under the Congressional Review Act (5 U.S.C. 801-808).",
+         "The Federal Register document gives the effective date, the comment deadline and the CFR sections amended - "
+         "the facts a forecast about the rule resolves on."),
+     "sources": ("5 U.S.C. 553", "5 U.S.C. 801-808", "Federal Register API")},
+    {"id": "EU-LEGISLATIVE",
+     "triggers": (("ai act", "omnibus", "european commission", "eu commission", "regulation (eu)", "directive",
+                   "official journal", "eur-lex"),),
+     "title": "EU legislation and amendment",
+     "lines": (
+         "Stages: Commission proposal -> Parliament and Council positions and agreement (trilogue) -> publication in "
+         "the Official Journal -> the application dates written in the act.",
+         "A postponement is itself legislation: until it is adopted and published, the original dates still apply, "
+         "so duties can technically apply while a delay is being debated (research report of 7 Dec, Timelex).",
+         "Duties that an amending act does not name stay on their original dates (Jones Walker on the AI Act "
+         "omnibus: most Article 50 transparency duties stayed on 2 Aug 2026)."),
+     "sources": ("EUR-Lex", "Regulation (EU) 2024/1689 (AI Act)")},
+    {"id": "US-EXECUTIVE-ACTION-AUTHORITY",
+     "triggers": (("executive order", "grant condition", "funding condition", "preempt", "licence condition", "policy statement",
+                   "license condition", "revenue share", "revenue-share"),),
+     "title": "Authority test for government action that is not a court ruling",
+     "lines": (
+         "Executive order: directs federal agencies; it does not by itself preempt state law - its bite comes "
+         "through the instruments it orders (Lawfare; Institute for Law & AI, Dec 2025).",
+         "Grant or funding condition: must be authorised by the spending statute and stated clearly in advance; "
+         "the Institute for Law & AI ranks the order's grant conditions as the lever with the most potential.",
+         "Licence condition: a payment attached to an export licence can be challenged as an unauthorised tax "
+         "(Lawfare, on the Export Clause); a challenge targets the condition, not the technical decision.",
+         "Agency policy statement or guidance: states how an agency means to act; unlike a rule made with notice and "
+         "comment it does not bind the public by itself (5 U.S.C. 553 exempts general statements of policy).",
+         "Preemption claim: needs a statute or a valid regulation that names what it displaces.",
+         "Who can sue: the parties that bear the condition or lose the funding."),
+     "sources": ("EO 14365 (90 FR 58499)", "U.S. Const. art. I, s. 9, cl. 5 (Export Clause)")},
+    {"id": "US-HSR-REVIEW",
+     "triggers": (("hsr", "hart-scott", "premerger", "early termination", "second request", "acqui-hire",
+                   "acquihire", "merger review", "antitrust review"),),
+     "title": "US merger notification and review (Hart-Scott-Rodino)",
+     "lines": (
+         "Large deals must notify the FTC and DOJ and wait 30 days before closing; early termination ends the wait "
+         "early and is published; a second request extends the review.",
+         "Filing thresholds are adjusted every year - take the current figure from the FTC or the CFR, not from "
+         "press.",
+         "A deal structured to avoid filing (a licence plus hiring, a minority stake) can be tested under the "
+         "avoidance rule, 16 CFR 801.90, separately from whether it harms competition - the two answers can differ "
+         "(HSF Kramer, May 2026)."),
+     "sources": ("15 U.S.C. 18a", "16 CFR 801-803", "16 CFR 801.90")},
+    {"id": "US-TUNNEY-ACT",
+     "triggers": (("tunney", "consent decree", "proposed final judgment", "competitive impact statement"),),
+     "title": "Court review of a DOJ antitrust settlement (Tunney Act)",
+     "lines": (
+         "DOJ publishes the proposed final judgment and a competitive impact statement, takes public comment, and "
+         "the court decides whether the settlement is in the public interest (15 U.S.C. 16(b)-(e)).",
+         "The test asks whether the remedy fails the public, not whether the deal was reached cleanly - a judge "
+         "troubled by the process can still approve (ABA Antitrust Section on HPE/Juniper)."),
+     "sources": ("15 U.S.C. 16",)},
+    {"id": "US-EXPORT-CONTROLS",
+     "triggers": (("export control", "entity list", "eccn", "foreign direct product", "de minimis", "bureau of industry",
+                   "affiliates rule", "export licen"),),
+     "title": "US export controls (Export Administration Regulations)",
+     "lines": (
+         "Items are controlled by Export Control Classification Number (ECCN; e.g. 3A090 for advanced AI chips); the "
+         "rules are in the EAR, 15 CFR 730-774, and change by BIS rules in the Federal Register.",
+         "Reach abroad: the foreign-direct-product rule (foreign goods made with US technology), de minimis (control "
+         "by US content share), General Prohibition 10 (no dealing in illegally exported items), and the Entity List "
+         "(restricted foreign parties).",
+         "A licence can carry conditions; a suspension or pause has an end date in the Federal Register notice, "
+         "which a forecast resolves on."),
+     "sources": ("15 CFR 730-774", "Federal Register (BIS rules)", "Consolidated Screening List")},
+    {"id": "AI-LAUNCH-LIFECYCLE",
+     "triggers": (("launch", "model card", "system card", "general availability", "open-weight", "open weight",
+                   "per million tokens", "pricing"), ("model", "api", "ai ")),
+     "title": "AI model launch lifecycle",
+     "lines": (
+         "Stages: announcement -> model card or technical report -> general availability -> price page -> "
+         "deprecation; each stage leaves a public record (card, paper, price page) a forecast can resolve on.",
+         "In the EU, providers of new general-purpose models must publish a summary of training data from 2 Aug 2025 "
+         "(AI Act), and signing the GPAI Code of Practice shows compliance but does not presume it (Skadden, Aug 2025)."),
+     "sources": ("Regulation (EU) 2024/1689, Art. 53",)},
+    {"id": "US-SEC-REPORTING",
+     "triggers": (("10-k", "10-q", "8-k", "s-1", "earnings", "ipo", "capex", "lease", "remaining performance"),),
+     "title": "US company reporting and the notes that carry the money",
+     "lines": (
+         "Material events go in an 8-K (generally within four business days, Form 8-K General Instruction B.1); "
+         "results in the 10-Q and 10-K; an IPO in the S-1; each is on EDGAR with XBRL-tagged figures.",
+         "Leases signed but not yet commenced are disclosed in the lease note, not on the balance sheet (ASC 842); "
+         "whether a financing vehicle is consolidated turns on the variable-interest rules (ASC 810) - the two notes "
+         "where off-balance-sheet exposure shows (Moody's, IFR, New Constructs).",
+         "A company's own metric (e.g. capex including finance-lease additions) is defined in the filing; check the "
+         "definition before comparing periods."),
+     "sources": ("Form 8-K General Instructions", "ASC 842", "ASC 810", "SEC EDGAR")},
 )
 
 

@@ -1,0 +1,181 @@
+"""A fresh live run on a broad topic with enough stories for about 7 insights (v13.40, 7 Dec 2026).
+
+    python tools/fresh_run.py "artificial intelligence" --estimate        # offline: what it would cost, no calls
+    python tools/fresh_run.py "artificial intelligence" --max-calls 400   # the run itself
+
+Why: the stage test (try_variants.py) re-uses the 23 Nov run's stories (mostly the California and Texas suits) and
+tries --slots of them, so it cannot show non-lawsuit stories or seven insights. A live deep run was capped by its
+profile: at most 4 insights (EVENT_INTELLIGENCE_DEEP_MAX_INSIGHTS), 5 extra stories explored
+(EVENT_INTELLIGENCE_INSIGHT_EXPLORATION) and 20 sources (EVENT_INTELLIGENCE_DEEP_MAX_SOURCES). This tool raises
+those caps for one run - 8 insights, 8 explored stories, 40 sources - and sets a ceiling on Gemini calls
+(EVENT_INTELLIGENCE_MAX_GEMINI_CALLS). v13.40.1: three stages run OUTSIDE that ceiling with no limit unless set (actor
+moves, final checks, judge - v13.21), so this tool also gives each its own limit (1.5 times the most it used in a
+logged run, at least 30), and prints the true maximum: ceiling plus those limits. Every insight still passes every check.
+
+The estimate uses the call counts this app logged for its own past deep runs (data/run_costs.jsonl) plus the extra
+calls per explored story added since (primary documents, clause steps, prior cases, repairs), counted from the code's
+own limits. It prints calls and tokens, not money: Gemini prices change (the research report of 6 Dec notes the
+3.8 Flash price doubles on 1 Jan 2027).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+CAPS = {"EVENT_INTELLIGENCE_DEEP_MAX_INSIGHTS": "8", "EVENT_INTELLIGENCE_INSIGHT_EXPLORATION": "8",
+        "EVENT_INTELLIGENCE_DEEP_MAX_SOURCES": "40", "EVENT_INTELLIGENCE_DEEP_MAX_RUNTIME_SECONDS": "7200",
+        "EVENT_INTELLIGENCE_VARIANT_VIEW": "1"}
+
+
+OLD_STORY_CALLS = 14       # one explored story before v13.33: consensus + analysis search + 4 lenses + repairs
+PAST_EXPLORED = 5          # the past runs explored up to 5 stories (INSIGHT_EXPLORATION default)
+RECOMMENDED_DEEP_CALL_CAP = 480   # the orchestrator's own figure: below it, no calls are held for the briefing
+OWN_STAGES = {"actor_moves": "EVENT_INTELLIGENCE_ACTOR_MOVES_MAX_CALLS",
+              "final_checks": "EVENT_INTELLIGENCE_FINAL_CHECKS_MAX_CALLS",
+              "judge": "EVENT_INTELLIGENCE_JUDGE_MAX_CALLS"}
+
+
+def per_story_new_calls() -> dict[str, tuple[int, int]]:
+    """(typical, worst) Gemini calls ADDED per explored story since the past runs, from the code's own limits."""
+    from services import clause_findings, filings, primary_sources
+    lenses = 4
+    repairs_typical, repairs_worst = 1, 4          # v13.40: second shorten try and second focused repair, per candidate
+    rows = {
+        "lawsuit": (1 + filings.MAX_DOCUMENTS + 3, 1 + 2 * filings.MAX_DOCUMENTS + 3),   # search, extraction, scans, legal context
+        "typed (regulation, merger, export, launch, earnings)": (primary_sources.MAX_DOCUMENTS + 1,
+                                                                 primary_sources.MAX_DOCUMENTS + 1),   # + prior cases
+        "other": (0, 0),
+    }
+    return {kind: (extra[0] + 2 + lenses * repairs_typical,
+                   extra[1] + clause_findings.MAX_CLAUSES + lenses * repairs_worst) for kind, extra in rows.items()}
+
+
+def past_runs() -> list[dict]:
+    path = ROOT / "data" / "run_costs.jsonl"
+    if not path.exists():
+        return []
+    rows = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        paths = row.get("by_path") or {}
+        rows.append({"run_id": row.get("run_id"), "replay": bool(row.get("replay_of")),
+                     "by_path": {k: int(v.get("attempts") or 0) for k, v in paths.items()},
+                     "attempts": sum(int(p.get("attempts") or 0) for p in paths.values()),
+                     "prompt_tokens": sum(int(p.get("prompt_tokens") or 0) for p in paths.values()),
+                     "output_tokens": sum(int(p.get("output_tokens") or 0) + int(p.get("thinking_tokens") or 0)
+                                          for p in paths.values())})
+    return rows
+
+
+def own_limits(runs: list[dict]) -> dict[str, int]:
+    """Each off-ceiling stage: 1.5 times the most it used in a logged run, at least 30 (env settings win)."""
+    out = {}
+    for stage, env in OWN_STAGES.items():
+        if os.getenv(env, "").isdigit():
+            out[stage] = int(os.environ[env])
+            continue
+        used = max((r["by_path"].get(stage, 0) for r in runs), default=0)
+        out[stage] = max(30, int(used * 1.5))
+    return out
+
+
+def estimate(stories: int) -> int:
+    runs = past_runs()
+    print("Past deep runs logged by the app (data/run_costs.jsonl):")
+    for r in runs:
+        print(f"  {r['run_id']}{' (replay)' if r['replay'] else ''}: {r['attempts']} Gemini attempts, "
+              f"{r['prompt_tokens']:,} prompt tokens, {r['output_tokens']:,} output and thinking tokens")
+    # v13.40.1: the largest complete run, replays included - a replay makes real Gemini calls too, and the only
+    # live run logged (223) stopped early (hidden insights 8 attempts), so it understates a full run.
+    # off-ceiling stages are budgeted separately below, so they are taken out of the shared-ceiling base
+    base = max((r["attempts"] - sum(r["by_path"].get(s, 0) for s in OWN_STAGES) for r in runs),
+               default=RECOMMENDED_DEEP_CALL_CAP)
+    print("\nCalls added per explored story since those runs (counted from the code's limits):")
+    rows = per_story_new_calls()
+    for kind, (typical, worst) in rows.items():
+        print(f"  {kind}: about {typical} typical, {worst} at most")
+    typical = max(t for t, _ in rows.values())
+    worst = max(w for _, w in rows.values())
+    more = max(0, stories - PAST_EXPLORED) * OLD_STORY_CALLS
+    low, high = base + more + stories * typical, base + more + stories * worst
+    ceiling = max(RECOMMENDED_DEEP_CALL_CAP, low + (high - low) // 3)
+    own = own_limits(runs)
+    print(f"\nFor {stories} explored stories: about {low} to {high} Gemini attempts in total (the largest logged run's "
+          f"{base}, {more} for {max(0, stories - PAST_EXPLORED)} more stories, plus the work added per story).")
+    print(f"Suggested ceiling: --max-calls {ceiling}. Stages outside the ceiling get their own limits: "
+          + ", ".join(f"{k} {v}" for k, v in own.items())
+          + f". True maximum for the run: {ceiling + sum(own.values())} Gemini attempts.")
+    return 0
+
+
+def run(topic: str, max_calls: int, blind: bool, as_of: str) -> int:
+    for key, value in CAPS.items():
+        os.environ.setdefault(key, value)
+    os.environ["EVENT_INTELLIGENCE_MAX_GEMINI_CALLS"] = str(max_calls)
+    own = own_limits(past_runs())
+    for stage, env in OWN_STAGES.items():
+        os.environ.setdefault(env, str(own[stage]))
+    if max_calls < RECOMMENDED_DEEP_CALL_CAP:
+        print(f"WARNING: --max-calls {max_calls} is below the {RECOMMENDED_DEEP_CALL_CAP} the app needs to hold calls "
+              "for the briefing; the run will explore fewer stories.")
+    os.environ.setdefault("EVENT_INTELLIGENCE_RECORD", "1")   # replayable for free afterwards
+    if blind:
+        os.environ["EVENT_INTELLIGENCE_BLIND"] = "1"
+        if as_of:
+            os.environ["EVENT_INTELLIGENCE_AS_OF"] = as_of
+    from utils.logger import configure_logging
+    configure_logging()
+    from services.research_orchestrator_service import ResearchOrchestratorService
+    orchestrator = ResearchOrchestratorService()
+    print(f"Fresh deep run on '{topic}': up to {os.environ['EVENT_INTELLIGENCE_DEEP_MAX_INSIGHTS']} insights, "
+          f"{os.environ['EVENT_INTELLIGENCE_INSIGHT_EXPLORATION']} explored stories, "
+          f"{os.environ['EVENT_INTELLIGENCE_DEEP_MAX_SOURCES']} sources, at most {max_calls} Gemini calls on the shared "
+          f"ceiling plus " + ", ".join(f"{k} {os.environ[v]}" for k, v in OWN_STAGES.items())
+          + f" (total at most {max_calls + sum(int(os.environ[v]) for v in OWN_STAGES.values())}).")
+    report = orchestrator.run(topic, research_depth="deep")
+    insights = list(report.get("hidden_insights") or report.get("insights") or [])
+    meta = report.get("analysis_metadata") or {}
+    print(f"\nRun {report.get('run_id')}: {len(insights)} insight(s) released.")
+    if report.get("withheld_degraded_run"):
+        print(f"WITHHELD (degraded run): {len(report['withheld_degraded_run'])} insight(s); reasons: {meta.get('run_degraded')}")
+    for i, item in enumerate(insights, 1):
+        print(f"\n[{i}] {str(item.get('insight') or item.get('text') or '')[:600]}")
+    try:
+        from services import quality_scorecard
+        card = (meta.get("run_metrics") or {}).get("quality_scorecard") or {}
+        for line in quality_scorecard.lines(card) if card else []:
+            print(line)
+    except Exception:
+        pass
+    print(f"\nNext: python try_variants.py {report.get('run_id')} --slots 8 --max-calls 200   (re-test generation on "
+          "these stories without new retrieval)")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("topic")
+    parser.add_argument("--estimate", action="store_true", help="print the expected calls and stop (no API calls)")
+    parser.add_argument("--stories", type=int, default=8)
+    parser.add_argument("--max-calls", type=int, default=0, help="hard ceiling on Gemini calls (required to run)")
+    parser.add_argument("--blind", action="store_true")
+    parser.add_argument("--as-of", default="")
+    args = parser.parse_args()
+    if args.estimate or not args.max_calls:
+        if not args.max_calls and not args.estimate:
+            print("No --max-calls given, so only the estimate is shown.\n")
+        return estimate(args.stories)
+    return run(args.topic, args.max_calls, args.blind, args.as_of)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

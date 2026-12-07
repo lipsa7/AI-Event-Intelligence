@@ -244,6 +244,9 @@ def lens_instruction(view: Mapping[str, Any], lens: str, fact_ids: Sequence[str]
         + (VARIANT_PERCEPTION_RULES if listed else VARIANT_PERCEPTION_RULES_NO_CONSENSUS)
         + "\n\n" + reader_block()
         + ("\n\n" + _clean_block(view.get("filings_block")) if view and view.get("filings_block") else "")
+        + ("\n\n" + _clean_block(view.get("primary_block")) if view and view.get("primary_block") else "")
+        + ("\n\n" + _clean_block(view.get("precedent_block")) if view and view.get("precedent_block") else "")
+        + ("\n\n" + _clean_block(view.get("source_caveat_block")) if view and view.get("source_caveat_block") else "")
         + ("\n\n" + _clean_block(view.get("findings_block")) if view and view.get("findings_block") else "")
         + ("\n\n" + _clean_block(view.get("procedure_block")) if view and view.get("procedure_block") else "")
         + ("\n\n" + _clean_block(view.get("statute_block")) if view and view.get("statute_block") else "")
@@ -473,6 +476,9 @@ def move_instruction(view: Mapping[str, Any], move: str, fact_ids: Sequence[str]
               analytic_moves.earlier_block((view or {}).get("earlier_theses") or []),
               reader_block(),                                       # v13.34: one reader, one decision
               _clean_block((view or {}).get("filings_block")),     # v13.33: the court documents themselves
+              _clean_block((view or {}).get("primary_block")),     # v13.39: each story type's primary document
+              _clean_block((view or {}).get("precedent_block")),   # v13.39: prior cases of the same type
+              _clean_block((view or {}).get("source_caveat_block")),   # v13.39.1: interested or second-hand sources
               _clean_block((view or {}).get("findings_block")),    # v13.34: one reasoning step per clause
               _clean_block((view or {}).get("procedure_block")),   # v13.33: who decides, by what test
               _clean_block((view or {}).get("statute_block")),     # v13.34: what the statutes say
@@ -810,6 +816,41 @@ def shorten_prompt(sentence: str, limit: int) -> str:
             f"adjectives and clauses that add no fact. Return JSON {{\"sentence\": \"...\"}}.\nSENTENCE: {sentence}")
 
 
+# v13.40: problems a second, focused repair can fix without changing what the insight says (the 23 Nov run dropped
+# candidates for a long first sentence, an unknown case reference or a forecast window - mechanical, not the idea).
+MECHANICAL_PROBLEMS = ("thesis_", "call_horizon_", "routine_call", "forecast_scheduled_event", "no_disanalogy",
+                       "consensus_not_quoted", "actor_not_in_chain", "no_number", "date_not_in_primary",
+                       "section_not_in_primary", "eccn_not_in_rule", "number_not_in_", "percent_not_in_filing",
+                       "price_not_in_snapshot", "benchmark_not_in_primary", "note_heading_missing", "arithmetic_wrong",
+                       "entity_not_on_list")
+
+
+def only_mechanical(problems: Sequence[str]) -> bool:
+    return bool(problems) and all(any(_clean(p).startswith(m) for m in MECHANICAL_PROBLEMS) for p in problems)
+
+
+def drop_unknown_case(candidate: Mapping[str, Any], view: Mapping[str, Any] | None) -> dict[str, Any]:
+    """v13.40: a past case the library does not hold is removed (with its disanalogy) instead of dropping the
+    insight; the analogy was decoration the library cannot back, the rest of the insight still stands."""
+    known = {_clean(_mapping(c).get("case_id")) for c in _mapping(view).get("cases") or []}
+    out = dict(candidate)
+    for holder in ("variant_perception",):
+        vp = dict(_mapping(out.get(holder)))
+        if vp and _clean(vp.get("case_id")) and _clean(vp.get("case_id")) not in known:
+            vp.pop("case_id", None)
+            vp.pop("disanalogy", None)
+            out[holder] = vp
+    meta = dict(_mapping(out.get("metadata")))
+    vp = dict(_mapping(meta.get("variant_perception")))
+    if vp and _clean(vp.get("case_id")) and _clean(vp.get("case_id")) not in known:
+        vp.pop("case_id", None)
+        vp.pop("disanalogy", None)
+        meta["variant_perception"] = vp
+        meta["case_removed"] = "case not in the library"
+        out["metadata"] = meta
+    return out
+
+
 def apply_short_thesis(candidate: Mapping[str, Any], answer: Any, limit: int) -> dict[str, Any] | None:
     sentence = _clean(_parse(answer).get("sentence"))
     if not sentence or len(sentence.split()) > limit:
@@ -1014,7 +1055,22 @@ NEEDS_TEXT = {
     "too_close_to_existing": "say something the closest existing statements (listed below) do not",
     "near_copy_of_existing": "it is nearly a copy of something already said; find the step it does not state",
     "no_primary_authority": ("rest at least one step of the mechanism chain on a primary authority: a FILING, an "
-                             "official STATUTE text or the issuer's own record, not news or commentary"),
+                             "official STATUTE text, a PRIMARY document (rule, notice, SEC filing or XBRL fact, model "
+                             "card) or the issuer's own record, not news or commentary"),
+    # v13.39: per-type proof checks (services/type_checks.py)
+    "date_not_in_primary": "use only dates that appear in the cited PRIMARY document (its publication, effective or comment-close date, or its text)",
+    "section_not_in_primary": "name only articles or sections that exist in the cited PRIMARY document",
+    "eccn_not_in_rule": "name only export classification codes that appear in the cited rule",
+    "number_not_in_filing": "use figures exactly as in the cited XBRL fact or filing text, or computed by code",
+    "percent_not_in_filing": "use percentages from the filing or the COMPUTED BY CODE comparisons",
+    "number_not_in_primary": "use figures exactly as they appear in the cited card, paper, price page or rule",
+    # v13.39.1
+    "entity_not_on_list": "say a party is on a list only when a cited Screening List record or rule names it",
+    "price_not_in_snapshot": "use prices exactly as on the cited price page or card (per million tokens)",
+    "benchmark_not_in_primary": "use benchmark scores and percentages exactly as in the cited card, paper or page",
+    "snapshot_missing": "cite a price page or card the app stored (with hash and date), not one it did not keep",
+    "note_heading_missing": "cite the filing item that names the lease, guarantee or VIE note it comes from",
+    "arithmetic_wrong": "redo the arithmetic: the product written does not equal the result given (2% tolerance)",
     "analysis_as_fact": "do not rest a step on a law-firm or policy analysis; cite the filing or statute it describes",
     "cites_unknown_record": "cite only evidence IDs that appear in this story's records",
     "deadline_beyond_horizon": "move the forecast deadline inside the allowed horizon",
@@ -1050,6 +1106,11 @@ NEEDS_TEXT = {
 def need_text(code: str) -> str:
     if code in NEEDS_TEXT:
         return NEEDS_TEXT[code]
+    head = code.split(":", 1)[0]
+    if head in {"date_not_in_primary", "section_not_in_primary", "eccn_not_in_rule", "number_not_in_filing",
+                "percent_not_in_filing", "number_not_in_primary", "entity_not_on_list", "price_not_in_snapshot",
+                "benchmark_not_in_primary", "snapshot_missing", "arithmetic_wrong"} and ":" in code:   # v13.39
+        return NEEDS_TEXT[head] + " (" + code.split(":", 1)[1] + " was not found)"
     for prefix in ("link_unquoted", "link_quote_not_in_source", "link_not_connected"):
         if code.startswith(prefix + ":"):
             return NEEDS_TEXT[prefix] + " (step " + code.split(":", 1)[1] + ")"

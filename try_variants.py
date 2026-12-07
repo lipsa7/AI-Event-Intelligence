@@ -10,8 +10,9 @@ checks and the tournament. It prints every candidate, why each dropped one was d
 It does NOT run the claim-support gate, the editor's bar or the report - it answers one question
 before a full paid run: does the generator now write variant views worth gating?
 
-Hard ceiling on Gemini API attempts: --max-calls (default 50). One slot costs about 10-15 calls, one of
-them a Pro call. Research report of 22 Nov, offline test plan step 2 (replay generation on saved
+Hard ceiling on Gemini API attempts: --max-calls (default 40 per slot; v13.40.1). One slot cost about 10-15
+calls before v13.33; with filings or primary documents, clause steps, prior cases and the second repair it is about
+20-30 typical and up to about 45 (tools/fresh_run.py --estimate counts it from the code). Research report of 22 Nov, offline test plan step 2 (replay generation on saved
 checkpoints so only generation changes).
 """
 from __future__ import annotations
@@ -23,14 +24,14 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-VERSION = "v13.38"
+VERSION = "v13.40.1"
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("run_id", help="checkpoint RUN-... id")
     parser.add_argument("--slots", type=int, default=2, help="how many stories to try (default 2)")
-    parser.add_argument("--max-calls", type=int, default=50, help="hard ceiling on Gemini API attempts")
+    parser.add_argument("--max-calls", type=int, default=0, help="hard ceiling on Gemini API attempts (default 40 per slot)")
     # v13.35: blind runs (services/blind_mode.py) and topics for scoring against expert points (tools/nugget_score.py)
     parser.add_argument("--topic", default="", help="data/topics/<id>.json: blind run with its as-of date; candidates "
                                                     "saved under this topic for tools/nugget_score.py")
@@ -39,6 +40,7 @@ def main() -> int:
     parser.add_argument("--summary-json", default="", help="write the stage log and scorecard here (golden sets)")
     parser.add_argument("--version", default=VERSION, help=f"label saved with each candidate (default {VERSION})")
     args = parser.parse_args()
+    args.max_calls = args.max_calls or 40 * max(1, args.slots)   # v13.40.1: was 50 for any number of slots
     os.environ.setdefault("EVENT_INTELLIGENCE_VARIANT_VIEW", "1")
     try:   # v13.37.3 (review of fff55cb): without pypdf no filing is read, so legal stories cannot release
         import pypdf  # noqa: F401
@@ -118,6 +120,21 @@ def main() -> int:
                 print(f"  Gemini URL context (unverified, not evidence): {filings.get('url_context')}")
             for clause in entry.get("filing_items") or []:
                 print(f"  FILING: {clause}")
+            # v13.39: the story type and its own primary documents (rule text, SEC filings, XBRL, model cards)
+            primary = entry.get("primary_sources") or {}
+            print(f"Story type: {entry.get('story_type') or 'unknown'}")
+            if primary:
+                print(f"Primary documents: {len(primary.get('read') or [])} read of {primary.get('documents_found', 0)} "
+                      f"found; {primary.get('items_kept', 0)} item(s) kept, {primary.get('items_dropped_quote_not_found', 0)} "
+                      f"dropped (quote not in the document); {primary.get('computed', 0)} computed by code; "
+                      f"sources: {primary.get('sources') or {}}")
+                for doc in primary.get("read") or []:
+                    print(f"  READ: {doc.get('title') or ''} {doc.get('url')} ({doc.get('api')}, {doc.get('characters')} "
+                          f"characters, {doc.get('items')} items; via {doc.get('via') or 'direct'})")
+                for failed in primary.get("failed") or []:
+                    print(f"  NOT READ: {failed.get('url') or failed.get('stage')} - {failed.get('reason')}")
+            for item in entry.get("primary_items") or []:
+                print(f"  PRIMARY: {item}")
             print("Procedure and doctrine entries:", entry.get("procedure") or "none")
             # v13.34: parallel cases, statute text, actor context, one reasoning step per clause
             for row in entry.get("parallel_rows") or []:

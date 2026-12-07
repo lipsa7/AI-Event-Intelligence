@@ -110,6 +110,9 @@ def _no_variant_view_in_tests(monkeypatch):
     monkeypatch.setenv("EVENT_INTELLIGENCE_MARKET_PRIOR", "0")      # v13.36: no market searches in older tests
     monkeypatch.setenv("EVENT_INTELLIGENCE_FETCH_FALLBACKS", "")     # v13.38: no Wayback or Jina calls in tests
     monkeypatch.setenv("EVENT_INTELLIGENCE_DOCUMENTCLOUD", "0")      # v13.38: no DocumentCloud searches in tests
+    monkeypatch.setenv("EVENT_INTELLIGENCE_PRIMARY_SOURCES", "0")    # v13.39: no Federal Register, EDGAR, arXiv calls
+    monkeypatch.setenv("EVENT_INTELLIGENCE_TYPE_CHECKS", "0")        # v13.39: per-type proof checks off in older tests
+    monkeypatch.setenv("EVENT_INTELLIGENCE_PRIMARY_ALL_TYPES", "0")  # v13.39: primary-document rule for lawsuits only
     monkeypatch.setenv("EVENT_INTELLIGENCE_KALSHI", "0")            # v13.37
     monkeypatch.setenv("EVENT_INTELLIGENCE_VERIFY_JUDGE", "0")      # v13.37: no support judge on fetched pages
     monkeypatch.setenv("EVENT_INTELLIGENCE_TWO_STEP", "0")

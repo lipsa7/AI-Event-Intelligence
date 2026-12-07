@@ -26,6 +26,12 @@ from typing import Any, Callable, Mapping, Sequence
 VERSION = "clause-findings-v1"
 MAX_CLAUSES = 4
 _ORDER = {"order_requested": 0, "fact": 1, "ruling": 2, "deadline": 3}
+# v13.39.1 (research report of 7 Dec: "one reasoning step per clause ... as-is" for every type - per price or term
+# line for launches, per note for earnings): items of each type's primary document, most consequential first
+_PRIMARY_ORDER = {"obligation": 0, "condition": 0, "remedy": 0, "commitment": 0, "control": 1, "term": 1,
+                  "guarantee": 1, "unchanged": 1, "suspension": 2, "threshold": 2, "concentration": 2, "price": 2,
+                  "authority": 3, "entity": 3, "definition": 3, "cost": 3, "exception": 4, "dependency": 4,
+                  "limitation": 4, "date": 5, "review_step": 5, "risk": 5, "number": 5, "benchmark": 6}
 # v13.37: the answer's shape, enforced by Gemini (services/gemini_llm_service.py response_schema)
 SCHEMA = {"type": "object", "properties": {k: {"type": "string"} for k in
                                            ("binds", "does_not_reach", "consequence", "named_party", "condition")}
@@ -49,15 +55,24 @@ def _parse(answer: Any) -> Mapping[str, Any]:
     return json.loads(match.group(0) if match else text)
 
 
+def _kind_rank(record: Mapping[str, Any]) -> int | None:
+    filing = _clean((record.get("filing_item") or {}).get("kind"))
+    if filing in _ORDER:
+        return _ORDER[filing]
+    primary = _clean((record.get("primary_item") or {}).get("kind"))
+    return _PRIMARY_ORDER.get(primary) if primary else None
+
+
 def pick(filing_records: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
-    rows = [r for r in filing_records if isinstance(r, Mapping)
-            and _clean((r.get("filing_item") or {}).get("kind")) in _ORDER]
-    rows.sort(key=lambda r: _ORDER[_clean(r["filing_item"]["kind"])])
+    """Court-filing clauses, and (v13.39.1) items of a story type's primary document."""
+    rows = [r for r in filing_records if isinstance(r, Mapping) and _kind_rank(r) is not None]
+    rows.sort(key=lambda r: _kind_rank(r))
     return rows[:MAX_CLAUSES]
 
 
 def prompt(record: Mapping[str, Any], labels: Sequence[str], context_lines: Sequence[str] = ()) -> str:
-    return ("Reason about ONE clause of a court filing, as an analyst who reads documents rather than headlines.\n"
+    kind = "a court filing" if record.get("filing_item") else "the story's primary document (rule, notice, filing or card)"
+    return ("Reason about ONE clause of " + kind + ", as an analyst who reads documents rather than headlines.\n"
             "Story: " + " | ".join(_clean(l)[:160] for l in list(labels)[:2])
             + "\nCLAUSE [" + _clean(record.get("evidence_id")) + "]: " + _clean(record.get("text"))[:900]
             + ("\nOTHER RECORDS (for names and context):\n" + "\n".join(list(context_lines)[:10]) if context_lines else "")

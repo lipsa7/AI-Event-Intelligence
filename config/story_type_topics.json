@@ -1,0 +1,472 @@
+{
+ "source": "Research report of 7 Dec 2026, sections A5-E5",
+ "note": "Dates marked date_needs_verifying come from vendor or press announcements; month-only dates are set to the month's last day. A held-out topic listed in contaminated_by_moves had an expert piece on it that shaped one of the built-in v13.39 moves: tools/seed_type_topics.py writes it with contaminated=true and services/nugget_eval.py scores it with the dev topics, not in the pooled held-out number. Caution from the report (C5): the H200 and H20 topics share actors; if held-out export results look too good, swap exp-h200-25pct out. Not built from the report: early-termination share recomputation (the FTC notice list gives no deal count to divide by).",
+ "topics": [
+  {
+   "topic_id": "reg-eu-omnibus-delay",
+   "story_type": "regulation",
+   "split": "dev",
+   "event_date": "2025-11-19",
+   "as_of": "2025-11-30",
+   "story": "EU Digital Omnibus on AI proposal delays high-risk AI Act duties",
+   "resolution_record": "Political agreement 7 May 2026; Parliament 16 Jun 2026; Council 29 Jun 2026",
+   "date_needs_verifying": false,
+   "contaminated_by_moves": []
+  },
+  {
+   "topic_id": "reg-eo-14365-state-ai",
+   "story_type": "regulation",
+   "split": "dev",
+   "event_date": "2025-12-11",
+   "as_of": "2025-12-31",
+   "story": "Executive Order 14365 on state AI laws (90 FR 58499)",
+   "resolution_record": "DOJ task-force filings; FTC policy statement; FCC proceeding",
+   "date_needs_verifying": false,
+   "contaminated_by_moves": []
+  },
+  {
+   "topic_id": "reg-ai-act-prohibitions",
+   "story_type": "regulation",
+   "split": "heldout",
+   "event_date": "2025-02-02",
+   "as_of": "2025-02-02",
+   "story": "EU AI Act prohibitions apply",
+   "resolution_record": "EUR-Lex",
+   "date_needs_verifying": false,
+   "contaminated_by_moves": []
+  },
+  {
+   "topic_id": "reg-hsr-form-effective",
+   "story_type": "regulation",
+   "split": "heldout",
+   "event_date": "2025-02-10",
+   "as_of": "2025-02-10",
+   "story": "New HSR premerger form takes effect (FTC rule)",
+   "resolution_record": "Federal Register / FTC",
+   "date_needs_verifying": false,
+   "contaminated_by_moves": []
+  },
+  {
+   "topic_id": "reg-gpai-code",
+   "story_type": "regulation",
+   "split": "heldout",
+   "event_date": "2025-07-10",
+   "as_of": "2025-07-10",
+   "story": "GPAI Code of Practice published",
+   "resolution_record": "Commission approval 1 Aug 2025",
+   "date_needs_verifying": false,
+   "contaminated_by_moves": [
+    "what_didnt_move (Skadden on the Code, idea 13)"
+   ]
+  },
+  {
+   "topic_id": "reg-gpai-guidelines",
+   "story_type": "regulation",
+   "split": "heldout",
+   "event_date": "2025-07-18",
+   "as_of": "2025-07-18",
+   "story": "Commission GPAI guidelines C(2025)5045",
+   "resolution_record": "EUR-Lex / Commission",
+   "date_needs_verifying": false,
+   "contaminated_by_moves": []
+  },
+  {
+   "topic_id": "reg-hsr-form-vacated",
+   "story_type": "regulation",
+   "split": "heldout",
+   "event_date": "2026-02-12",
+   "as_of": "2026-02-12",
+   "story": "District court vacates the new HSR form",
+   "resolution_record": "Fifth Circuit denies stay 19 Mar 2026",
+   "date_needs_verifying": false,
+   "contaminated_by_moves": []
+  },
+  {
+   "topic_id": "reg-ai-act-art50",
+   "story_type": "regulation",
+   "split": "heldout",
+   "event_date": "2026-08-02",
+   "as_of": "2026-08-02",
+   "story": "AI Act Article 50 transparency duties apply",
+   "resolution_record": "EUR-Lex",
+   "date_needs_verifying": false,
+   "contaminated_by_moves": [
+    "what_didnt_move (Jones Walker, idea 11)"
+   ]
+  },
+  {
+   "topic_id": "mna-nvidia-groq",
+   "story_type": "merger",
+   "split": "dev",
+   "event_date": "2025-12-24",
+   "as_of": "2025-12-31",
+   "story": "Nvidia-Groq non-exclusive licence plus hiring of executives",
+   "resolution_record": "DOJ formal probe reported Sep 2026 (secondary)",
+   "date_needs_verifying": false,
+   "contaminated_by_moves": []
+  },
+  {
+   "topic_id": "mna-hpe-juniper-tunney",
+   "story_type": "merger",
+   "split": "dev",
+   "event_date": "2025-11-19",
+   "as_of": "2025-11-30",
+   "story": "HPE/Juniper DOJ settlement in Tunney Act review",
+   "resolution_record": "Court approval ruling (date from docket)",
+   "date_needs_verifying": false,
+   "contaminated_by_moves": []
+  },
+  {
+   "topic_id": "mna-microsoft-inflection",
+   "story_type": "merger",
+   "split": "heldout",
+   "event_date": "2024-03-31",
+   "as_of": "2024-03-31",
+   "story": "Microsoft-Inflection licence plus hiring",
+   "resolution_record": "FTC inquiry outcome",
+   "date_needs_verifying": true,
+   "contaminated_by_moves": []
+  },
+  {
+   "topic_id": "mna-hsr-et-resumes",
+   "story_type": "merger",
+   "split": "heldout",
+   "event_date": "2025-02-10",
+   "as_of": "2025-02-10",
+   "story": "HSR early termination resumes",
+   "resolution_record": "FTC notices",
+   "date_needs_verifying": false,
+   "contaminated_by_moves": [
+    "decompose_number (CEI recount of early terminations, idea 18)"
+   ]
+  },
+  {
+   "topic_id": "mna-google-wiz",
+   "story_type": "merger",
+   "split": "heldout",
+   "event_date": "2025-03-18",
+   "as_of": "2025-03-18",
+   "story": "Google-Wiz acquisition announced",
+   "resolution_record": "DOJ/EC clearance",
+   "date_needs_verifying": true,
+   "contaminated_by_moves": []
+  },
+  {
+   "topic_id": "mna-meta-scale",
+   "story_type": "merger",
+   "split": "heldout",
+   "event_date": "2025-06-30",
+   "as_of": "2025-06-30",
+   "story": "Meta-Scale AI minority investment plus hiring",
+   "resolution_record": "Agency action or none",
+   "date_needs_verifying": true,
+   "contaminated_by_moves": []
+  },
+  {
+   "topic_id": "mna-google-windsurf",
+   "story_type": "merger",
+   "split": "heldout",
+   "event_date": "2025-07-31",
+   "as_of": "2025-07-31",
+   "story": "Google-Windsurf licence plus hiring of co-founders",
+   "resolution_record": "Senators' letter 4 Feb 2026",
+   "date_needs_verifying": false,
+   "contaminated_by_moves": [
+    "threshold_structuring (HSF Kramer on licence-plus-hire deals, idea 15)"
+   ]
+  },
+  {
+   "topic_id": "mna-senators-acquihires",
+   "story_type": "merger",
+   "split": "heldout",
+   "event_date": "2026-02-04",
+   "as_of": "2026-02-04",
+   "story": "Senators ask FTC and DOJ to investigate reverse acqui-hires",
+   "resolution_record": "Agency response",
+   "date_needs_verifying": false,
+   "contaminated_by_moves": [
+    "threshold_structuring (HSF Kramer, idea 15)"
+   ]
+  },
+  {
+   "topic_id": "exp-diffusion-rescinded",
+   "story_type": "export",
+   "split": "dev",
+   "event_date": "2025-05-13",
+   "as_of": "2025-05-31",
+   "story": "BIS rescinds the AI Diffusion Rule; GP10 guidance on Huawei Ascend chips",
+   "resolution_record": "Replacement rule (Federal Register)",
+   "date_needs_verifying": false,
+   "contaminated_by_moves": []
+  },
+  {
+   "topic_id": "exp-h20-revenue-share",
+   "story_type": "export",
+   "split": "dev",
+   "event_date": "2025-08-11",
+   "as_of": "2025-08-31",
+   "story": "H20/MI308 licences with a 15% revenue share",
+   "resolution_record": "Licence grants; Nvidia 10-Q",
+   "date_needs_verifying": false,
+   "contaminated_by_moves": []
+  },
+  {
+   "topic_id": "exp-h20-licence-requirement",
+   "story_type": "export",
+   "split": "heldout",
+   "event_date": "2025-04-09",
+   "as_of": "2025-04-09",
+   "story": "US licence requirement on H20 exports",
+   "resolution_record": "Nvidia 8-K/10-Q",
+   "date_needs_verifying": false,
+   "contaminated_by_moves": []
+  },
+  {
+   "topic_id": "exp-affiliates-rule",
+   "story_type": "export",
+   "split": "heldout",
+   "event_date": "2025-09-29",
+   "as_of": "2025-09-30",
+   "story": "BIS Affiliates (50%) Rule",
+   "resolution_record": "Federal Register 30 Sep 2025",
+   "date_needs_verifying": false,
+   "contaminated_by_moves": []
+  },
+  {
+   "topic_id": "exp-mofcom-61",
+   "story_type": "export",
+   "split": "heldout",
+   "event_date": "2025-10-09",
+   "as_of": "2025-10-09",
+   "story": "MOFCOM Notice 61/2025 rare-earth extraterritorial controls",
+   "resolution_record": "MOFCOM",
+   "date_needs_verifying": false,
+   "contaminated_by_moves": [
+    "mirror_rule (Jones Day, idea 46)"
+   ]
+  },
+  {
+   "topic_id": "exp-busan-truce",
+   "story_type": "export",
+   "split": "heldout",
+   "event_date": "2025-11-10",
+   "as_of": "2025-11-12",
+   "story": "Busan truce; Affiliates Rule suspended",
+   "resolution_record": "Federal Register 12 Nov 2025",
+   "date_needs_verifying": false,
+   "contaminated_by_moves": [
+    "linked_clocks (Squire Patton Boggs, idea 47; CSIS, idea 45)"
+   ]
+  },
+  {
+   "topic_id": "exp-h200-25pct",
+   "story_type": "export",
+   "split": "heldout",
+   "event_date": "2025-12-08",
+   "as_of": "2025-12-08",
+   "story": "H200 sales to China approved at a 25% share",
+   "resolution_record": "BIS licences",
+   "date_needs_verifying": false,
+   "contaminated_by_moves": [
+    "receiver_response (CSIS, idea 40)"
+   ]
+  },
+  {
+   "topic_id": "exp-affiliates-extended",
+   "story_type": "export",
+   "split": "heldout",
+   "event_date": "2026-11-05",
+   "as_of": "2026-11-05",
+   "story": "Affiliates Rule suspension extended to 10 Jan 2027",
+   "resolution_record": "Federal Register",
+   "date_needs_verifying": false,
+   "contaminated_by_moves": [
+    "linked_clocks (ideas 45, 47)"
+   ]
+  },
+  {
+   "topic_id": "lch-deepseek-cost",
+   "story_type": "launch",
+   "split": "dev",
+   "event_date": "2025-01-27",
+   "as_of": "2025-01-31",
+   "story": "DeepSeek-V3/R1 cost claims and market reaction",
+   "resolution_record": "Technical report; later analyses",
+   "date_needs_verifying": false,
+   "contaminated_by_moves": []
+  },
+  {
+   "topic_id": "lch-openai-amd",
+   "story_type": "launch",
+   "split": "dev",
+   "event_date": "2025-10-31",
+   "as_of": "2025-10-31",
+   "story": "OpenAI-AMD 6 GW supply deal with warrants",
+   "resolution_record": "AMD 8-K; warrant vesting",
+   "date_needs_verifying": true,
+   "contaminated_by_moves": []
+  },
+  {
+   "topic_id": "lch-llama4",
+   "story_type": "launch",
+   "split": "heldout",
+   "event_date": "2025-04-05",
+   "as_of": "2025-04-05",
+   "story": "Llama 4 release",
+   "resolution_record": "Model card",
+   "date_needs_verifying": true,
+   "contaminated_by_moves": []
+  },
+  {
+   "topic_id": "lch-grok4",
+   "story_type": "launch",
+   "split": "heldout",
+   "event_date": "2025-07-09",
+   "as_of": "2025-07-09",
+   "story": "Grok 4 release",
+   "resolution_record": "Vendor post",
+   "date_needs_verifying": true,
+   "contaminated_by_moves": []
+  },
+  {
+   "topic_id": "lch-gpt-oss",
+   "story_type": "launch",
+   "split": "heldout",
+   "event_date": "2025-08-05",
+   "as_of": "2025-08-05",
+   "story": "gpt-oss open-weight release",
+   "resolution_record": "Hugging Face card",
+   "date_needs_verifying": true,
+   "contaminated_by_moves": []
+  },
+  {
+   "topic_id": "lch-gpt5",
+   "story_type": "launch",
+   "split": "heldout",
+   "event_date": "2025-08-07",
+   "as_of": "2025-08-07",
+   "story": "GPT-5 launch and pricing",
+   "resolution_record": "Price page",
+   "date_needs_verifying": true,
+   "contaminated_by_moves": []
+  },
+  {
+   "topic_id": "lch-gemini3",
+   "story_type": "launch",
+   "split": "heldout",
+   "event_date": "2025-11-18",
+   "as_of": "2025-11-18",
+   "story": "Gemini 3 launch",
+   "resolution_record": "Model card",
+   "date_needs_verifying": true,
+   "contaminated_by_moves": []
+  },
+  {
+   "topic_id": "lch-opus45",
+   "story_type": "launch",
+   "split": "heldout",
+   "event_date": "2025-11-24",
+   "as_of": "2025-11-24",
+   "story": "Claude Opus 4.5 launch and price cut",
+   "resolution_record": "Price page",
+   "date_needs_verifying": true,
+   "contaminated_by_moves": []
+  },
+  {
+   "topic_id": "ern-coreweave-s1",
+   "story_type": "earnings",
+   "split": "dev",
+   "event_date": "2025-03-31",
+   "as_of": "2025-03-31",
+   "story": "CoreWeave S-1 (Microsoft 62% of 2024 revenue; EDGAR 0001193125-25-044231)",
+   "resolution_record": "IPO pricing; 10-K",
+   "date_needs_verifying": true,
+   "contaminated_by_moves": []
+  },
+  {
+   "topic_id": "ern-meta-blue-owl",
+   "story_type": "earnings",
+   "split": "dev",
+   "event_date": "2025-10-31",
+   "as_of": "2025-10-31",
+   "story": "Meta-Blue Owl Hyperion joint venture ($27.3B SPV debt)",
+   "resolution_record": "Meta 10-K VIE note",
+   "date_needs_verifying": true,
+   "contaminated_by_moves": []
+  },
+  {
+   "topic_id": "ern-nvidia-q1fy26",
+   "story_type": "earnings",
+   "split": "heldout",
+   "event_date": "2025-05-28",
+   "as_of": "2025-05-28",
+   "story": "Nvidia Q1 FY26 results, $4.5B H20 charge",
+   "resolution_record": "10-Q",
+   "date_needs_verifying": true,
+   "contaminated_by_moves": []
+  },
+  {
+   "topic_id": "ern-oracle-fq1fy26",
+   "story_type": "earnings",
+   "split": "heldout",
+   "event_date": "2025-09-30",
+   "as_of": "2025-09-30",
+   "story": "Oracle FQ1 FY26, RPO $455B",
+   "resolution_record": "10-Q",
+   "date_needs_verifying": true,
+   "contaminated_by_moves": [
+    "concentration_chain (SemiAnalysis and Fast Company on Oracle, ideas 25, 30)"
+   ]
+  },
+  {
+   "topic_id": "ern-moodys-leases",
+   "story_type": "earnings",
+   "split": "heldout",
+   "event_date": "2026-02-28",
+   "as_of": "2026-02-28",
+   "story": "Moody's flags hyperscaler lease risk",
+   "resolution_record": "10-K lease notes",
+   "date_needs_verifying": true,
+   "contaminated_by_moves": [
+    "off_balance, term_mismatch (Moody's, idea 28)"
+   ]
+  },
+  {
+   "topic_id": "ern-oracle-fy26-10k",
+   "story_type": "earnings",
+   "split": "heldout",
+   "event_date": "2026-05-31",
+   "as_of": "2026-06-30",
+   "story": "Oracle FY2026 10-K, RPO $638B",
+   "resolution_record": "10-K",
+   "date_needs_verifying": true,
+   "contaminated_by_moves": [
+    "concentration_chain (ideas 25, 30)"
+   ]
+  },
+  {
+   "topic_id": "ern-moodys-1-2t",
+   "story_type": "earnings",
+   "split": "heldout",
+   "event_date": "2026-07-23",
+   "as_of": "2026-07-31",
+   "story": "Moody's: six-firm lease commitments $1.2T",
+   "resolution_record": "Filings",
+   "date_needs_verifying": false,
+   "contaminated_by_moves": [
+    "off_balance (Moody's via Forbes, idea 29)"
+   ]
+  },
+  {
+   "topic_id": "ern-oracle-cds",
+   "story_type": "earnings",
+   "split": "heldout",
+   "event_date": "2026-12-04",
+   "as_of": "2026-12-04",
+   "story": "Oracle five-year CDS hits a record 384.87 bp",
+   "resolution_record": "Market data (Markit, via Reuters)",
+   "date_needs_verifying": false,
+   "contaminated_by_moves": []
+  }
+ ]
+}
