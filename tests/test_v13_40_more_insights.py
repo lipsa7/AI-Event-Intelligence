@@ -44,7 +44,7 @@ def test_fresh_run_estimate_makes_no_calls_and_raises_the_caps(capsys, monkeypat
     out = capsys.readouterr().out
     assert "For 8 explored stories" in out and "Suggested ceiling" in out
     assert fresh.CAPS["EVENT_INTELLIGENCE_DEEP_MAX_INSIGHTS"] == "8"
-    assert fresh.CAPS["EVENT_INTELLIGENCE_INSIGHT_EXPLORATION"] == "8"
+    assert fresh.CAPS["EVENT_INTELLIGENCE_INSIGHT_EXPLORATION"] == "12"   # v13.42.5: more stories
 
 
 # ---------------------------------------------------------------- v13.40.1: call limits

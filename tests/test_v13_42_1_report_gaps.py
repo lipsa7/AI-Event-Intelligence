@@ -289,3 +289,15 @@ def test_second_gap_move_asks_for_an_outcome_and_the_consensus_words():
     assert "OUTCOME" in text and "consensus_quote" in text and "dated event that will settle it" not in text
     footer = gap_probes.block([{"probe": "x", "consensus": "c", "record_shows": "r", "consequence": "q"}])
     assert "dated event that will settle it" not in footer
+
+
+def test_story_freshness_uses_the_as_of_date_in_back_tests_and_bare_petition_is_not_a_document(monkeypatch):
+    from services import insight_potential
+    assert insight_potential.PRIMARY_WORDS.search("sign our petition to save the park") is None
+    assert insight_potential.PRIMARY_WORDS.search("filed a petition for review in the D.C. Circuit")
+    monkeypatch.setenv("EVENT_INTELLIGENCE_BLIND", "1")
+    monkeypatch.setenv("EVENT_INTELLIGENCE_AS_OF", "2025-03-10")
+    event = {"title": "Commerce publishes an interim final rule", "summary": "", "published_at": "2025-03-09"}
+    assert "fresh" in insight_potential.score([event])["parts"]   # fresh at as-of, though old today
+    later = dict(event, published_at="2025-03-20")
+    assert "fresh" not in insight_potential.score([later])["parts"]   # after as-of is not "fresh"

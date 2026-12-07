@@ -448,7 +448,9 @@ def test_follow_up_searches_go_to_distinct_stories():
     story_of = {e["event_id"].upper(): stories[i] for i, e in enumerate(events)}
     def story_set(profiles):
         return [frozenset(story_of[e] for e in p["event_ids"]) for p in profiles]
-    old = story_set(eligible[:8])
+    # v13.42.5: the finding-potential signals reorder clusters, so the duplicates sit lower than the top 8 - the
+    # precondition looks at the top 16; what is tested (each story gets one slot) is unchanged
+    old = story_set(eligible[:16])
     assert len(set(old)) < len(old), "the corpus should contain duplicate stories among the top clusters"
     chosen = story_set(S._distinct_story_targets(eligible, events, 8))
     assert len(chosen) == 8 and len(set(chosen)) == 8

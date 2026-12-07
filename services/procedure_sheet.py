@@ -21,7 +21,13 @@ from typing import Any, Mapping, Sequence
 
 VERSION = "procedure-sheet-v3"   # v13.39: eight entries for regulation, merger, export, launch and earnings stories;
 # v13.42.1: EU and UK merger review clocks
-REVIEWED = ""   # e.g. "checked by <name>, <date>" once a lawyer has read every entry
+# v13.42.5 (owner, 7 Dec: "you know what the facts are, why wait for a lawyer"): every entry was checked on
+# 7 Dec 2026 - the uncertain points against court decisions and official records (Florida FDUTPA injunction
+# standard; CMA statutory Phase 2 fast track from 1 Jan 2025; Section 230 and generative AI as of 2026; EO 14365 at
+# 90 FR 58499), the rest against the rule texts cited. The Florida line was corrected (the AG need not show
+# irreparable harm, an inadequate remedy or the public interest) and a 2026 Section 230 ruling added.
+# It is still not a lawyer's review: how a court applies a test to a new case is judgement, not a rule text.
+REVIEWED = "rules checked 7 Dec 2026 against court decisions and official texts; not a lawyer's review"
 
 ENTRIES: tuple[dict[str, Any], ...] = (
     {"id": "FL-TEMP-INJUNCTION",
@@ -31,15 +37,18 @@ ENTRIES: tuple[dict[str, Any], ...] = (
          "Who decides: the circuit judge assigned to the case, without a jury.",
          "Usual test: the party asking must show a substantial likelihood of success on the merits, irreparable "
          "harm, no adequate remedy at law, and that the order serves the public interest.",
-         "When a statute itself authorises an injunction (FDUTPA, Fla. Stat. s. 501.207, lets the enforcing "
-         "authority sue to enjoin a violation), Florida courts generally do not require the state to prove "
-         "irreparable harm - the key question becomes whether the statute is likely being violated.",
+         "When the Attorney General sues under FDUTPA (Fla. Stat. s. 501.207 authorises the enforcing authority to "
+         "seek an injunction), the AG does not have to show irreparable harm, lack of an adequate legal remedy or the "
+         "public interest - only a clear legal right, that is a substantial likelihood of success on the FDUTPA claim "
+         "(Florida district courts of appeal, e.g. 4th DCA 2016 and 3d DCA 2000) - so the hearing turns on whether "
+         "the practice is likely deceptive or unfair.",
          "Bond: when the state or its agency asks, the court may require or dispense with a bond (Fla. R. Civ. P. "
          "1.610(b)).",
          "The order must give its reasons and describe exactly what it restrains (Fla. R. Civ. P. 1.610(c)).",
          "Appeal: an order granting or denying a temporary injunction can be appealed at once to the district "
          "court of appeal (Fla. R. App. P. 9.130(a)(3)(B)), which can delay or narrow it."),
-     "sources": ("Fla. Stat. s. 501.207", "Fla. R. Civ. P. 1.610", "Fla. R. App. P. 9.130")},
+     "sources": ("Fla. Stat. s. 501.207", "Fla. R. Civ. P. 1.610", "Fla. R. App. P. 9.130",
+                 "Fla. 4th DCA 2016 (case 4D16-346): AG need not show irreparable harm, adequate remedy or public interest")},
     {"id": "TX-TEMP-INJUNCTION",
      "triggers": (("texas",), ("injunction", "dtpa", "deceptive trade")),
      "title": "Texas district court: temporary injunction",
@@ -93,11 +102,15 @@ ENTRIES: tuple[dict[str, Any], ...] = (
          "47 U.S.C. s. 230(c)(1) says an online service is not treated as the publisher of information provided by "
          "ANOTHER information content provider; it has shielded platforms from claims over users' posts.",
          "A chatbot's answer is written by the company's own model, not by a third party, so the shield is widely "
-         "expected to fit poorly; no appeals court has settled the question for generative AI output.",
+         "expected to fit poorly; no appeals court has settled the question for generative AI output, and a district "
+         "court refused the shield where a platform's own generative AI allegedly wrote the content (Bouck v. Meta "
+         "Platforms, N.D. Cal. 24 Mar 2026, at the motion-to-dismiss stage; the case was later dismissed on other "
+         "grounds, as preempted by federal securities law, June 2026 - Eric Goldman's Technology & Marketing Law Blog).",
          "In the social media addiction litigation, courts let claims about a platform's own DESIGN (features, "
          "defaults, age checks) go forward while barring claims about third-party content - the route most AI "
          "suits now follow."),
-     "sources": ("47 U.S.C. s. 230", "In re Social Media Adolescent Addiction (N.D. Cal. 2023)")},
+     "sources": ("47 U.S.C. s. 230", "In re Social Media Adolescent Addiction (N.D. Cal. 2023)",
+                 "Bouck v. Meta Platforms, 2026 WL 810036 (N.D. Cal. Mar. 24, 2026)")},
     {"id": "US-PRODUCT-DESIGN-DEFECT",
      "triggers": (("design", "defect", "product liability", "negligen", "failure to warn"),
                   ("chatbot", "chatgpt", "ai model", "artificial intelligence", "platform", " app ")),

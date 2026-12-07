@@ -50,7 +50,18 @@ LAUNCH = re.compile(r"\b(launch(?:es|ed)?|unveil\w*|introduc\w*|rolls? out|relea
                     re.I)
 
 WEIGHTS = {"official_actor": 3.0, "incident_or_enforcement": 3.0, "computable_gap": 2.5, "change_vs_baseline": 1.5,
-           "funding_only": -4.0, "launch_only": -2.0}
+           "funding_only": -4.0, "launch_only": -2.0,
+           # v13.42.5 (owner, 7 Dec: "search the right stories"): what the 8-9 expert insights needed - a primary
+           # document to read, a kind of story the app has sources and reasoning steps for, and being early (less
+           # already said). Scored without model calls.
+           "primary_document": 2.5, "typed_story": 1.0, "fresh": 1.0}
+PRIMARY_WORDS = re.compile(
+    r"\b(filed (?:a |the )?(?:lawsuit|complaint|petition|motion)|petition for (?:review|certiorari|rulemaking)|"
+    r"court filing|motion for|"
+    r"federal register|proposed rule|final rule|interim final rule|official journal|8-k|10-k|10-q|s-1\b|"
+    r"form 20-f|prospectus|model card|technical report|system card|consent decree|entity list|"
+    r"early termination|merger notification)\b", re.I)
+FRESH_DAYS = 3
 
 
 def _clean(value: Any) -> str:
@@ -114,6 +125,36 @@ def score(events: Sequence[Mapping[str, Any]], evidence: Sequence[Mapping[str, A
             parts["computable_gap"] = WEIGHTS["computable_gap"]
     except Exception:
         pass
+    # v13.42.5: finding potential
+    urls = [_clean(item.get(k)) for item in list(events or []) + list(evidence or []) if isinstance(item, Mapping)
+            for k in ("url", "source_url", "canonical_url") if _clean(item.get(k))]
+    try:
+        from urllib.parse import urlparse
+        from services import story_types
+        kind = story_types.classify(blob)
+        on_primary = any(story_types.primary_domain(urlparse(u).netloc, kind if kind != "other" else None) for u in urls)
+    except Exception:
+        kind, on_primary = "other", False
+    if on_primary or PRIMARY_WORDS.search(blob):
+        parts["primary_document"] = WEIGHTS["primary_document"]
+    if kind != "other":
+        parts["typed_story"] = WEIGHTS["typed_story"]
+    newest = max((_clean(e.get("published_at"))[:10] for e in events or [] if isinstance(e, Mapping)
+                  and _clean(e.get("published_at"))), default="")
+    if newest:
+        try:
+            from datetime import date
+            today = date.today()
+            try:   # review fix: a back-test measures freshness at its as-of date, not today (else no story is fresh)
+                from services import blind_mode
+                if blind_mode.on() and blind_mode.as_of():
+                    today = date.fromisoformat(blind_mode.as_of()[:10])
+            except Exception:
+                pass
+            if 0 <= (today - date.fromisoformat(newest)).days <= FRESH_DAYS:
+                parts["fresh"] = WEIGHTS["fresh"]
+        except ValueError:
+            pass
     sentences = [t for t in texts if len(t) > 30]
     if sentences:
         funding_share = sum(1 for t in sentences if FUNDING.search(t)) / len(sentences)
@@ -123,7 +164,8 @@ def score(events: Sequence[Mapping[str, Any]], evidence: Sequence[Mapping[str, A
         # deploying AI agents with one sentence on another bank's funding is not a funding story.
         if funding_share >= 0.75 and no_signal and not TOPIC_IS_FUNDING.search(topic or ""):
             parts["funding_only"] = WEIGHTS["funding_only"]
-        elif launch_share >= 0.75 and no_signal and not TOPIC_IS_LAUNCHES.search(topic or ""):
+        elif launch_share >= 0.75 and no_signal and not TOPIC_IS_LAUNCHES.search(topic or "") \
+                and "primary_document" not in parts:   # v13.42.5: a launch with a model card or paper to read is kept
             parts["launch_only"] = WEIGHTS["launch_only"]
     return {"score": round(sum(parts.values()), 2), "parts": parts}
 

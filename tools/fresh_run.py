@@ -28,8 +28,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-CAPS = {"EVENT_INTELLIGENCE_DEEP_MAX_INSIGHTS": "8", "EVENT_INTELLIGENCE_INSIGHT_EXPLORATION": "8",
-        "EVENT_INTELLIGENCE_DEEP_MAX_SOURCES": "40", "EVENT_INTELLIGENCE_DEEP_MAX_RUNTIME_SECONDS": "7200",
+# v13.42.5 (owner, 7 Dec: "search the right stories, not just stop at a few"): 60 sources (the profile's maximum)
+# so more stories are discovered, and 12 of them explored - ranked first by how likely they are to hold a finding
+# (services/insight_potential.py: a readable primary document, a story type with its own sources and reasoning
+# steps, freshness). The call estimate counts the extra stories.
+CAPS = {"EVENT_INTELLIGENCE_DEEP_MAX_INSIGHTS": "8", "EVENT_INTELLIGENCE_INSIGHT_EXPLORATION": "12",
+        "EVENT_INTELLIGENCE_DEEP_MAX_SOURCES": "60", "EVENT_INTELLIGENCE_DEEP_MAX_RUNTIME_SECONDS": "10800",
         "EVENT_INTELLIGENCE_VARIANT_VIEW": "1"}
 
 
@@ -187,7 +191,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("topic")
     parser.add_argument("--estimate", action="store_true", help="print the expected calls and stop (no API calls)")
-    parser.add_argument("--stories", type=int, default=8)
+    parser.add_argument("--stories", type=int, default=int(CAPS["EVENT_INTELLIGENCE_INSIGHT_EXPLORATION"]))
     parser.add_argument("--max-calls", type=int, default=0, help="hard ceiling on Gemini calls (required to run)")
     parser.add_argument("--blind", action="store_true")
     parser.add_argument("--as-of", default="")

@@ -138,7 +138,7 @@ DEEP_CLAIM_GATE_EXTRA_SYNTHESES = _env_int("EVENT_INTELLIGENCE_DEEP_RELEASE_RETR
 DEEP_CLAIM_GATE_MIN_SECONDS = 180  # discretionary seconds needed to start one more synthesis
 # v6.21.4: when no candidate passes, explore up to this many combinations of
 # different developments, one candidate each (0 disables).
-INSIGHT_EXPLORATION_COMBINATIONS = _env_int("EVENT_INTELLIGENCE_INSIGHT_EXPLORATION", 5, 0, 8)  # v13: was 3
+INSIGHT_EXPLORATION_COMBINATIONS = _env_int("EVENT_INTELLIGENCE_INSIGHT_EXPLORATION", 5, 0, 15)  # v13: was 3; v13.42.5: up to 15
 # The exact wording about to be released gets its own challenge search unless
 # that wording already has a COMPLETE search. v6.14: fail closed - without a
 # complete challenge search of the final wording, nothing is released.
@@ -310,7 +310,9 @@ DEEP_PROFILE = ResearchExecutionProfile(
     # moves and focus research on "time_budget"; checking each extra story's insight takes about
     # 3-4 minutes, so several insights do not fit in 40 minutes. EVENT_INTELLIGENCE_DEEP_MAX_RUNTIME_SECONDS
     # still overrides it.
-    max_runtime_seconds=_env_int("EVENT_INTELLIGENCE_DEEP_MAX_RUNTIME_SECONDS", 4800, 600, 7200),
+    # v13.42.5 review: up to 4 hours allowed (time costs no credits; the call ceiling still limits spending) - 12
+    # explored stories with filings, probes and forecast cards do not fit 2 hours
+    max_runtime_seconds=_env_int("EVENT_INTELLIGENCE_DEEP_MAX_RUNTIME_SECONDS", 4800, 600, 14400),
     max_discovered_sources=_env_int("EVENT_INTELLIGENCE_DEEP_MAX_SOURCES", 20, 3, 60),
     # v13 (18 Nov 2026): up to 4 insights per deep run (was 1, an "MVP" cap that made multiple
     # insights impossible however good the run). Each still passes every check.
@@ -18709,7 +18711,17 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                     if len(again_problems) < len(problems):
                         item, problems = again, again_problems
             if story_degraded:
-                problems.append("story_inputs_degraded")
+                # v13.42.5 (owner, 7 Dec: checks must not hold a good idea back): a document that could not be read
+                # is a LABEL on the idea, not a block - the idea is judged on what it does cite. Only a broken stage
+                # (no consensus claims, so novelty cannot be judged) still holds it as a draft.
+                # EVENT_INTELLIGENCE_DEGRADED_BLOCKS=1 restores the block for every reason.
+                hard = [r for r in story_degraded if r not in stage_contracts.SOFT_REASONS]
+                if hard or os.getenv("EVENT_INTELLIGENCE_DEGRADED_BLOCKS", "0").strip() in {"1", "true", "yes"}:
+                    problems.append("story_inputs_degraded")
+                else:
+                    label_meta = dict(_as_mapping(item.get("metadata")))
+                    label_meta["inputs_not_read"] = list(story_degraded)
+                    item["metadata"] = label_meta
             if not problems and perception_on:
                 # v13.30 (report Methods 5-6, SciMON): compared by meaning with the wider consensus and every
                 # earlier insight; too close -> revised against its 3 nearest, at most twice; a near-copy after
