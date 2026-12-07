@@ -18367,6 +18367,12 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
         rows = _blind.filter_rows(rows)
         analysis = _blind.filter_rows(self._analysis_search(labels))
         view = variant_view.consensus(list(labels), rows, ask=self._ask_briefing_model, analysis=analysis)
+        if not view.get("claims") and rows:
+            # v13.42.6: an empty consensus is a failed call or an unusable answer (the story has its own coverage);
+            # one retry, so a passing glitch does not leave the story without a consensus to depart from
+            retry = variant_view.consensus(list(labels), rows, ask=self._ask_briefing_model, analysis=analysis)
+            retry["consensus_retry"] = True
+            view = retry
         view["analysis"] = analysis   # v13.30: also compared by meaning (services/semantic_novelty.py)
         # v13.31: inputs for the analytic moves - the story's records (signals), past cases from the curated
         # library, and this app's earlier theses on the same actors (Thompson "rarely starts from scratch").
@@ -23849,11 +23855,16 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
             degraded = list(self.__dict__.get("_degraded_stories", []) or [])
             if isinstance(report, dict) and explored and stage_contracts.run_degraded(
                     degraded + [[]] * max(0, explored - len(degraded))):
-                report["withheld_degraded_run"] = list(report.get("hidden_insights") or [])
-                report["hidden_insights"] = []
+                # v13.42.6: flagged, not withheld - every insight still passed every check; a failed consensus in
+                # other stories does not make it wrong. EVENT_INTELLIGENCE_DEGRADED_BLOCKS=1 withholds as before.
+                withhold = stage_contracts.withhold_degraded_run()
+                if withhold:
+                    report["withheld_degraded_run"] = list(report.get("hidden_insights") or [])
+                    report["hidden_insights"] = []
                 report.setdefault("analysis_metadata", {})["run_degraded"] = {
-                    "explored": explored, "degraded": len(degraded), "reasons": degraded[:10]}
-                logger.warning("run_degraded explored=%s degraded=%s: insights withheld", explored, len(degraded))
+                    "explored": explored, "degraded": len(degraded), "reasons": degraded[:10], "withheld": withhold}
+                logger.warning("run_degraded explored=%s degraded=%s: insights %s", explored, len(degraded),
+                               "withheld" if withhold else "kept and flagged")
         except Exception as error:   # never fatal
             logger.warning("degraded-run check failed: %s", type(error).__name__)
         finally:   # counted per run

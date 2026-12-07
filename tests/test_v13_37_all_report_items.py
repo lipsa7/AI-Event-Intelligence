@@ -236,20 +236,31 @@ def test_default_reader_is_the_reports_icp(monkeypatch):
     assert "in-house counsel" in variant_view.reader() and "design-defect" in variant_view.reader()
 
 
-def test_degraded_run_withholds_insights():
+def _degraded_report(block: str):
     from services.research_orchestrator_service import ResearchOrchestratorService
     orch = ResearchOrchestratorService.__new__(ResearchOrchestratorService)
     orch.__dict__.update({"_explored_stories": 4, "_degraded_stories": [["no consensus claims"]], "report_service": None})
     report = {"hidden_insights": [{"text": "x"}]}
     import os
     os.environ["EVENT_INTELLIGENCE_CONTRACTS"] = "1"
+    os.environ["EVENT_INTELLIGENCE_DEGRADED_BLOCKS"] = block
     try:
         orch._persist_report(topic="t", report=report, release_decision={})
     finally:
         os.environ["EVENT_INTELLIGENCE_CONTRACTS"] = "0"
-    assert report["hidden_insights"] == [] and report["withheld_degraded_run"] == [{"text": "x"}]
-    assert report["analysis_metadata"]["run_degraded"]["degraded"] == 1
+        os.environ.pop("EVENT_INTELLIGENCE_DEGRADED_BLOCKS", None)
     assert "_explored_stories" not in orch.__dict__
+    return report
+
+
+def test_degraded_run_is_flagged_and_withheld_only_when_asked():
+    # v13.42.6: flagged, insights kept (each passed every check); EVENT_INTELLIGENCE_DEGRADED_BLOCKS=1 withholds
+    kept = _degraded_report("0")
+    assert kept["hidden_insights"] == [{"text": "x"}] and "withheld_degraded_run" not in kept
+    assert kept["analysis_metadata"]["run_degraded"] == {"explored": 4, "degraded": 1,
+                                                         "reasons": [["no consensus claims"]], "withheld": False}
+    held = _degraded_report("1")
+    assert held["hidden_insights"] == [] and held["withheld_degraded_run"] == [{"text": "x"}]
 
 
 # ---------------------------------------------------------------- v13.37.3 (review of fff55cb)

@@ -45,4 +45,6 @@ def test_an_unreadable_document_is_a_label_only_a_broken_stage_blocks():
     source = inspect.getsource(ros)
     assert 'label_meta["inputs_not_read"]' in source and "EVENT_INTELLIGENCE_DEGRADED_BLOCKS" in source
     assert "filings found but none read" in stage_contracts.SOFT_REASONS
-    assert "no consensus claims" not in stage_contracts.SOFT_REASONS
+    # v13.42.6: a failed consensus call is a label too (retried once first); the run is flagged, not withheld
+    assert "no consensus claims" in stage_contracts.SOFT_REASONS
+    assert "consensus_retry" in source and stage_contracts.withhold_degraded_run() is False

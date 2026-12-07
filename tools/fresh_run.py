@@ -73,7 +73,7 @@ def per_story_new_calls() -> dict[str, tuple[int, int]]:
     cards_typical = _S.VARIANT_KEEP * (-(-n // 3) + 1) if cards_on else 0
     cards_worst = _S.VARIANT_KEEP * (n + 1) if cards_on else 0
     always_typical = timeline + expert_angles + cards_typical
-    always_worst = timeline + expert_angles + cards_worst
+    always_worst = timeline + expert_angles + cards_worst + 1   # v13.42.6: one retry when the consensus comes back empty
     return {kind: (extra[0] + 2 + lenses * repairs_typical + min(2, probes) + always_typical,
                    extra[1] + clause_findings.MAX_CLAUSES + lenses * repairs_worst + probes + always_worst)
             for kind, extra in rows.items()}

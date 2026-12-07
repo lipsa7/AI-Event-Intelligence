@@ -157,9 +157,21 @@ def story_problems(view: Mapping[str, Any], legal: bool) -> list[str]:
 
 # v13.39.2: a source that could not be read is reported but does not withhold the whole run - only a broken stage
 # (no consensus claims) does. Otherwise one unreachable site in a few stories hid every insight of the run.
-SOFT_REASONS = {"filings found but none read", "primary documents found but none read"}
+FILE_REASONS = {"filings found but none read", "primary documents found but none read"}
+# v13.42.6 (owner, 7 Dec: "only a broken stage still holds an idea back - what"): an empty consensus is a failed
+# model call (the story always has its own coverage), and the rest of the pipeline already works without it - the
+# writer gets the no-consensus rules, the quote check is skipped, and "already said" is still measured against the
+# story's news and the published analysis (semantic_novelty.reference_texts). So it labels the idea instead of
+# holding it, after one retry of the consensus call (research_orchestrator_service).
+SOFT_REASONS = FILE_REASONS | {"no consensus claims"}
+
+
+def withhold_degraded_run() -> bool:
+    """v13.42.6: a run with many failed stages is flagged in the report; its insights - each of which passed every
+    check - are withheld only when EVENT_INTELLIGENCE_DEGRADED_BLOCKS=1."""
+    return os.getenv("EVENT_INTELLIGENCE_DEGRADED_BLOCKS", "0").strip().casefold() in {"1", "true", "yes"}
 
 
 def run_degraded(stories: Sequence[Sequence[str]]) -> bool:
-    stories = [[r for r in s if r not in SOFT_REASONS] for s in stories]
+    stories = [[r for r in s if r not in FILE_REASONS] for s in stories]
     return bool(stories) and sum(1 for s in stories if s) / len(stories) > DEGRADED_RUN_SHARE
