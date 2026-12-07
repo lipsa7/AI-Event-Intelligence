@@ -14,6 +14,32 @@ from __future__ import annotations
 import sys
 
 
+def source_settings() -> list[str]:
+    """v13.40.2: SEC EDGAR refuses requests without a contact email in the User-Agent (SEC fair-access rule), so
+    earnings, merger and export stories would run without their filings and be marked degraded with no hint why.
+    Values are read from the environment (.env is loaded into it); only whether they are set is printed."""
+    import os
+    try:
+        from services import project_env   # loads .env into the environment without printing values
+        project_env.load() if hasattr(project_env, "load") else None
+    except Exception:
+        pass
+    out = []
+    agent = os.getenv("SEC_USER_AGENT", "").strip()
+    if "@" in agent:
+        out.append("OK    SEC_USER_AGENT is set (SEC filings and XBRL figures can be read).")
+    else:
+        out.append("WARN  SEC_USER_AGENT is not set: earnings, merger and export stories cannot read SEC filings and "
+                   "will be marked degraded. Add one line to .env with your name and a real email, e.g.\n"
+                   '      SEC_USER_AGENT="Your Name your-email@example.com"')
+    if os.getenv("REGULATIONS_GOV_KEY", "").strip():
+        out.append("OK    REGULATIONS_GOV_KEY is set (comment dockets can be read).")
+    else:
+        out.append("INFO  REGULATIONS_GOV_KEY not set (optional): regulation stories skip comment dockets. A free key "
+                   "comes from api.data.gov; add REGULATIONS_GOV_KEY=... to .env.")
+    return out
+
+
 def main() -> int:
     try:   # v13.38: required - legal stories cannot release without a filing that was read
         import pypdf  # noqa: F401
@@ -21,6 +47,8 @@ def main() -> int:
     except ImportError:
         print("FAIL  pypdf is not installed: pip install -r requirements.txt")
         return 1
+    for line in source_settings():   # v13.40.2: settings the primary-document readers need (warnings, not failures)
+        print(line)
     from services.gemini_llm_service import GeminiLLMService
     from services.grounded_search import GeminiGroundedSearch
     from services.source_fetch_service import SourceFetchService

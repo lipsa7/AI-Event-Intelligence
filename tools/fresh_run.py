@@ -124,6 +124,9 @@ def run(topic: str, max_calls: int, blind: bool, as_of: str) -> int:
     own = own_limits(past_runs())
     for stage, env in OWN_STAGES.items():
         os.environ.setdefault(env, str(own[stage]))
+    if "@" not in os.getenv("SEC_USER_AGENT", ""):   # v13.40.2
+        print("WARNING: SEC_USER_AGENT is not set in .env - earnings, merger and export stories cannot read SEC filings. "
+              'Add: SEC_USER_AGENT="Your Name your-email@example.com"')
     if max_calls < RECOMMENDED_DEEP_CALL_CAP:
         print(f"WARNING: --max-calls {max_calls} is below the {RECOMMENDED_DEEP_CALL_CAP} the app needs to hold calls "
               "for the briefing; the run will explore fewer stories.")

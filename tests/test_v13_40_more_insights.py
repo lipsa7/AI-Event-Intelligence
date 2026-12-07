@@ -91,3 +91,14 @@ def test_lawsuits_never_get_the_money_moves():
     view = {"labels": "Attorney general lawsuit: the petition cites leases, a joint venture and a guarantee",
             "story_type": "earnings", "claims": [{"claim": "The state sued in district court."}]}
     assert "off_balance" not in analytic_moves.signals(view, [])
+
+
+def test_setup_check_warns_without_sec_user_agent(monkeypatch):
+    import check_setup
+    from services import project_env
+    monkeypatch.setattr(project_env, "load", lambda *a, **k: [])
+    monkeypatch.delenv("SEC_USER_AGENT", raising=False)
+    lines = check_setup.source_settings()
+    assert lines[0].startswith("WARN  SEC_USER_AGENT") and 'SEC_USER_AGENT="Your Name' in lines[0]
+    monkeypatch.setenv("SEC_USER_AGENT", "Tool owner@example.com")
+    assert check_setup.source_settings()[0].startswith("OK    SEC_USER_AGENT")
