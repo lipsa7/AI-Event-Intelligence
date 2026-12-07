@@ -1606,3 +1606,39 @@ Evidence (the app's own log of the last measured run, 23 Nov): 2 stories explore
 - The other session's review found that `SEC_USER_AGENT` was in neither the setup check nor an example settings file: without it every SEC fetch fails and earnings, merger and export stories are marked degraded with no hint why. `check_setup.py` now warns (with the exact .env line) when it is missing, and says whether `REGULATIONS_GOV_KEY` is set (optional); `tools/fresh_run.py` warns at start; `.env.example` lists the three source settings with placeholders. The SEC rule needs a real email from the owner, so it cannot be filled in automatically.
 - The same review said the five highest-ranked reasoning steps (off-balance obligations, what didn't move, authority test, headline decomposition, bottom-up census) were not built. They are, in b913952: `services/analytic_moves.py` MOVES `off_balance`, `what_didnt_move`, `authority_test`, `decompose_number`, `supply_census`, selected by `type_signals` (line 285); with code-computed data for two (eCFR before/after comparison, XBRL lease-to-debt and backlog-to-revenue) and procedure rows for the authority test. Census, grid and customs datasets are not wired (no stable free source).
 - Test: 1 more. Full suite: no new failures.
+
+## v13.41 (7 Dec 2026): gap probes - how top analysts find the non-obvious
+
+The owner asked for the app to learn how the 8-9 rated expert insights find what is non-obvious, rather than having a person read every article. Across those insights (Tech Policy Press, Lawfare, Moody's, Jones Walker, SemiAnalysis, CSIS, Squire Patton Boggs, Grid Strategies; research report of 7 Dec, Part 2) the move is the same. They set what everyone says against what a document, the data or a precedent shows, and report the gap and who it affects. They found each gap by asking one of ten questions. `services/gap_probes.py` asks those questions of every story.
+
+- **The ten probes**, each with two examples written without names or figures:
+  - scope: what a figure or rule actually covers;
+  - condition: what it depends on;
+  - unchanged: what a change did not touch;
+  - authority: whether the actor has the power, and who can challenge it;
+  - counterparty: how the other side responds;
+  - coupling: which events move together;
+  - third party: who outside the parties is affected;
+  - data check: whether measured data agrees with the claim;
+  - precedent: what happened the last times this structure occurred;
+  - timing: obligations not yet started, and decision points coming due.
+- **How probes are chosen.** Scope always runs. Precedent runs whenever there are past cases, a story timeline or parallel cases. The rest are picked by the story's words. At most 5 probes per story (`EVENT_INTELLIGENCE_GAP_PROBES_MAX`), one Gemini call each.
+- **What each call sees.** The consensus claims, and the records that can contradict them, in this order: filings and primary documents, procedure and statute text, parallel cases and precedents, past cases with outcomes, code-computed facts, then news.
+- **Checks by code.** A gap is kept only if:
+  - its record ids exist;
+  - at least one is a document, rule, precedent or computed fact, not only news;
+  - it names the consensus line it departs from;
+  - it does not restate a consensus claim;
+  - it is not a repeat of a gap another probe found.
+
+  Gaps citing computed facts are mapped to the facts' source records, and past cases are named rather than cited, so the writer only cites real evidence ids.
+- **Use.** The best 4 gaps (ranked by document strength, a named outside party, a dated test and a figure) go to the writer as "GAPS FOUND". They are analysis, never evidence. A new first-choice reasoning step, `gap_build`, builds the insight on one of them. `try_variants` prints the probes, the gaps kept and why others were dropped.
+- **Switch:** off with `EVENT_INTELLIGENCE_GAP_PROBES=0`. Cost: up to 5 Gemini calls per story.
+- **Tests:** `tests/test_v13_41_gap_probes.py`, 7 tests. Full suite: no new failures (67, all from missing libraries).
+
+## v13.41.1 (7 Dec 2026): review of v13.41 (gap probes)
+
+Reviewed in this session: the probes read the right view keys (filings, primary, statutes, procedure, parallel, precedents, cases, computed facts - all set before the probes run), use the briefing model (not Pro), off in older tests; 9 tests pass; full suite no new failures. Two fixes:
+- A probe answer that parsed to a list or other non-object raised outside the probe's error handling and lost every probe of the story; it now counts as one failed probe.
+- `tools/fresh_run.py --estimate` did not count the probe calls (up to 5 a story, 40 for 8 stories); it now does, so the suggested ceiling covers them.
+- try_variants VERSION was still v13.40.2.

@@ -247,6 +247,7 @@ def lens_instruction(view: Mapping[str, Any], lens: str, fact_ids: Sequence[str]
         + ("\n\n" + _clean_block(view.get("primary_block")) if view and view.get("primary_block") else "")
         + ("\n\n" + _clean_block(view.get("precedent_block")) if view and view.get("precedent_block") else "")
         + ("\n\n" + _clean_block(view.get("source_caveat_block")) if view and view.get("source_caveat_block") else "")
+        + ("\n\n" + _clean_block(view.get("gaps_block")) if view and view.get("gaps_block") else "")
         + ("\n\n" + _clean_block(view.get("findings_block")) if view and view.get("findings_block") else "")
         + ("\n\n" + _clean_block(view.get("procedure_block")) if view and view.get("procedure_block") else "")
         + ("\n\n" + _clean_block(view.get("statute_block")) if view and view.get("statute_block") else "")
@@ -479,6 +480,7 @@ def move_instruction(view: Mapping[str, Any], move: str, fact_ids: Sequence[str]
               _clean_block((view or {}).get("primary_block")),     # v13.39: each story type's primary document
               _clean_block((view or {}).get("precedent_block")),   # v13.39: prior cases of the same type
               _clean_block((view or {}).get("source_caveat_block")),   # v13.39.1: interested or second-hand sources
+              _clean_block((view or {}).get("gaps_block")),        # v13.41: consensus vs record, by probe
               _clean_block((view or {}).get("findings_block")),    # v13.34: one reasoning step per clause
               _clean_block((view or {}).get("procedure_block")),   # v13.33: who decides, by what test
               _clean_block((view or {}).get("statute_block")),     # v13.34: what the statutes say

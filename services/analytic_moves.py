@@ -81,6 +81,13 @@ MOVES: dict[str, dict[str, str]] = {
         "source": "ICD 203 (explain change or consistency); Thompson quoting his own earlier pieces",
         "instruction": "Say whether this development strengthens, weakens or overturns the EARLIER THESES listed, "
                        "and what that changes in the forecast."},
+    # v13.41 (owner, 7 Dec: learn how top analysts find the non-obvious): build on a gap found by the probes
+    "gap_build": {
+        "source": "the common move of the 8-9 rated expert insights of 6-7 Dec (services/gap_probes.py)",
+        "instruction": "Build the insight on ONE gap from GAPS FOUND - preferably one with a primary document or "
+                       "precedent and a named outside party. Say what everyone says, what the record shows instead "
+                       "(quote it and cite the record id), what follows for whom, and make the forecast the dated event "
+                       "that will settle which side is right. Put the gap's record in overlooked_evidence_id."},
     # v13.34 (expert comparison of 6 Dec): the mechanisms behind the best expert insights on the state suits
     "clause_consequence": {
         "source": "Tech Policy Press on Meta's settlement (rivals clause); AnalysisBank per-signal execution",
@@ -276,6 +283,8 @@ def signals(view: Mapping[str, Any], records: Sequence[Mapping[str, Any]]) -> di
         "absence": 1.5 if (legal and _DOCUMENT.search(text)) else 0.0,
         # v13.34: strongest when the filings were actually read, or when parallel cases were found
         "clause_consequence": 3.5 if view.get("findings") else (2.5 if view.get("filings") else 0.0),
+        # v13.41: first choice when the probes found a gap backed by a document, rule, precedent or computed fact
+        "gap_build": 4.0 if view.get("gaps") else 0.0,
         "parallel_divergence": 3.0 if len([r for r in view.get("parallel") or [] if isinstance(r, Mapping)
                                           and "parallel_case" in r]) >= 2 else 0.0,
     }

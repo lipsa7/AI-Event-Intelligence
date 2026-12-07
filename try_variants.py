@@ -24,7 +24,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-VERSION = "v13.40.2"
+VERSION = "v13.41.1"
 
 
 def main() -> int:
@@ -146,6 +146,12 @@ def main() -> int:
                 print(f"  STATUTE: {line}")
             for line in entry.get("actors") or []:
                 print(f"  ACTOR: {line}")
+            gr = entry.get("gaps_receipt") or {}   # v13.41: gaps found by the probes
+            if gr:
+                print(f"Gap probes {gr.get('probes')}: {gr.get('kept', 0)} gap(s) kept; dropped {gr.get('dropped') or {}}")
+            for g in entry.get("gaps") or []:
+                print(f"  GAP [{g.get('probe')}] vs {g.get('consensus')}: {g.get('record_shows')} -> {g.get('consequence')}"
+                      f" (for {g.get('named_party') or '?'}; settled by {g.get('settled_by') or '?'})")
             for f in entry.get("findings") or []:
                 print(f"  CLAUSE FINDING [{f.get('evidence_id')}]{' (obvious)' if f.get('obvious') else ''}: "
                       f"{f.get('consequence')} - for {f.get('named_party') or '?'}; bites if {f.get('condition') or '?'}")

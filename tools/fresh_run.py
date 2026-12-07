@@ -52,8 +52,10 @@ def per_story_new_calls() -> dict[str, tuple[int, int]]:
                                                                  primary_sources.MAX_DOCUMENTS + 1),   # + prior cases
         "other": (0, 0),
     }
-    return {kind: (extra[0] + 2 + lenses * repairs_typical,
-                   extra[1] + clause_findings.MAX_CLAUSES + lenses * repairs_worst) for kind, extra in rows.items()}
+    from services import gap_probes   # v13.41.1: one call per gap probe, up to 5 a story (v13.41)
+    probes = gap_probes.max_probes() if gap_probes.on() else 0
+    return {kind: (extra[0] + 2 + lenses * repairs_typical + min(2, probes),
+                   extra[1] + clause_findings.MAX_CLAUSES + lenses * repairs_worst + probes) for kind, extra in rows.items()}
 
 
 def past_runs() -> list[dict]:

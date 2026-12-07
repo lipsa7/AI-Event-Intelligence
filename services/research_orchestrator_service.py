@@ -18460,6 +18460,19 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
             view["fact_table_block"] = fact_table.prompt_block(view["fact_rows"], view["computed_facts"])
         except Exception as error:
             logger.info("fact table failed: %s", type(error).__name__)
+        # v13.41 (owner, 7 Dec): the probes top analysts use to find what is non-obvious - consensus set against
+        # documents, rules, precedents and computed facts (services/gap_probes.py). Analysis for the writer only.
+        try:
+            from services import gap_probes
+            if gap_probes.on():
+                probed = gap_probes.run(view, rows + [r for r in records if isinstance(r, Mapping) and r not in rows],
+                                        list(labels), lambda p: self._ask_briefing_model(p),
+                                        " ".join(list(labels) + [_clean(_as_mapping(r).get("text"))[:300] for r in rows[:12]]))
+                view["gaps"], view["gaps_block"], view["gaps_receipt"] = probed["gaps"], probed["block"], probed["receipt"]
+                logger.info("gap_probes=%s", json.dumps({"developments": list(labels)[:2], "receipt": probed["receipt"]},
+                                                        ensure_ascii=False))
+        except Exception as error:
+            logger.info("gap probes failed: %s", type(error).__name__)
         logger.info("variant_consensus=%s", json.dumps({
             "developments": list(labels)[:3], "claims": len(view.get("claims") or []),
             "independent_sources": [c.get("independent_sources") for c in view.get("claims") or []],
@@ -18472,6 +18485,7 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
             "filing_items": len(view.get("filings") or []), "procedure_entries": len(view.get("procedure") or []),
             "parallel_cases": len(view.get("parallel_rows") or []), "statute_lines": len(view.get("statutes") or []),
             "actor_lines": len(view.get("actors") or []), "clause_findings": len(view.get("findings") or []),
+            "gaps": len(view.get("gaps") or []),
             "analysis_with_text": sum(1 for a in analysis if _clean(_as_mapping(a).get("snippet"))),
             "enough": view.get("enough"),
             "primary_data": receipt, "primary_records": len(new_records),
@@ -19128,6 +19142,8 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                 entry["statutes"] = [_clean(r.get("text"))[:300] for r in view.get("statutes") or []]
                 entry["actors"] = [_clean(r.get("text"))[:240] for r in view.get("actors") or []]
                 entry["findings"] = list(view.get("findings") or [])
+                entry["gaps"] = list(view.get("gaps") or [])   # v13.41
+                entry["gaps_receipt"] = _as_mapping(view.get("gaps_receipt"))
                 entry["consensus_sources_with_text"] = sum(1 for a in view.get("analysis") or []
                                                            if _clean(_as_mapping(a).get("snippet")))
                 entry["result"] = "candidate" if found else "no_candidate"
