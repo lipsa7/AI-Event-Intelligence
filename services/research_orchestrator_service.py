@@ -19143,6 +19143,8 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                 entry["actors"] = [_clean(r.get("text"))[:240] for r in view.get("actors") or []]
                 entry["findings"] = list(view.get("findings") or [])
                 entry["gaps"] = list(view.get("gaps") or [])   # v13.41
+                entry["base_rates"] = [_clean(r.get("text"))[:400] for r in view.get("base_rates") or []]   # v13.42
+                entry["base_rate_receipt"] = _as_mapping(view.get("base_rate_receipt"))
                 entry["gaps_receipt"] = _as_mapping(view.get("gaps_receipt"))
                 entry["consensus_sources_with_text"] = sum(1 for a in view.get("analysis") or []
                                                            if _clean(_as_mapping(a).get("snippet")))

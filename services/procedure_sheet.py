@@ -19,7 +19,8 @@ from __future__ import annotations
 import hashlib
 from typing import Any, Mapping, Sequence
 
-VERSION = "procedure-sheet-v2"   # v13.39: eight entries for regulation, merger, export, launch and earnings stories
+VERSION = "procedure-sheet-v3"   # v13.39: eight entries for regulation, merger, export, launch and earnings stories;
+# v13.42.1: EU and UK merger review clocks
 REVIEWED = ""   # e.g. "checked by <name>, <date>" once a lawyer has read every entry
 
 ENTRIES: tuple[dict[str, Any], ...] = (
@@ -180,6 +181,33 @@ ENTRIES: tuple[dict[str, Any], ...] = (
          "avoidance rule, 16 CFR 801.90, separately from whether it harms competition - the two answers can differ "
          "(HSF Kramer, May 2026)."),
      "sources": ("15 U.S.C. 18a", "16 CFR 801-803", "16 CFR 801.90")},
+    {"id": "EU-MERGER-REVIEW",   # v13.42.1 (report of 7 Dec: statutory clocks for EC and CMA reviews)
+     "triggers": (("european commission", "eu merger", "merger regulation", "dg comp", "brussels", "phase ii",
+                   "phase 2", "form co"), ("merger", "acqui", "deal", "takeover", "concentration")),
+     "title": "EU merger review (EU Merger Regulation, Council Regulation 139/2004)",
+     "lines": (
+         "A deal above the EU turnover thresholds is notified to the Commission and may not close before clearance.",
+         "Phase I: 25 working days from notification, 35 if the parties offer remedies or a member state asks for "
+         "the case to be referred (Art. 10(1)); more than 90% of cases end in Phase I.",
+         "Phase II, opened when the Commission has serious doubts: 90 working days, 105 if remedies are offered "
+         "from working day 55, and up to 20 more at the parties' request or with their agreement (Art. 10(3)); the "
+         "clock stops while the Commission waits for information it ordered.",
+         "Outcomes: clearance, clearance with remedies, or prohibition; appeal to the General Court within two months."),
+     "sources": ("Council Regulation (EC) 139/2004, Art. 6, 8, 10", "European Commission, Mergers: procedures",
+                 "Chambers Merger Control 2026 (EU)")},
+    {"id": "UK-CMA-MERGER-REVIEW",
+     "triggers": (("cma", "competition and markets authority"), ("merger", "acqui", "deal", "takeover", "phase")),
+     "title": "UK merger review (Competition and Markets Authority)",
+     "lines": (
+         "Notification is voluntary, but the CMA can call in a deal itself and order it held separate.",
+         "Phase 1: 40 working days from the CMA's confirmation that it has the information it needs (Enterprise Act "
+         "2002 s. 34ZA); if it finds a realistic prospect of a substantial lessening of competition, the parties have "
+         "5 working days to offer undertakings in lieu of a reference.",
+         "Phase 2: 24 weeks from the reference, extendable by up to 8 weeks for special reasons (s. 39); after a "
+         "finding against the deal, 12 weeks (plus up to 6) to impose remedies. A statutory fast track to Phase 2 "
+         "applies where Phase 1 began on or after 1 Jan 2025 (CMA2 guidance, 2025 revision)."),
+     "sources": ("Enterprise Act 2002 ss. 34ZA, 39, 41A", "CMA2 Mergers: guidance on jurisdiction and procedure",
+                 "GOV.UK, Mergers: how to notify the CMA")},
     {"id": "US-TUNNEY-ACT",
      "triggers": (("tunney", "consent decree", "proposed final judgment", "competitive impact statement"),),
      "title": "Court review of a DOJ antitrust settlement (Tunney Act)",

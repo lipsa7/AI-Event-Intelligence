@@ -206,6 +206,10 @@ def build(candidate: Mapping[str, Any], view: Mapping[str, Any], records: Sequen
     cited = [e for e in candidate.get("supporting_evidence_ids") or [] if _clean(e) in by_id]
     anchors = [i for i in cited if _clean(by_id[i].get("gap_type")) in {"primary_document", "rules", "precedent", "numbers"}]
     outside_text = _clean(_m(view.get("library_outside_view")).get("text"))
+    # v13.42 (research report of 7 Dec): base rates printed as "n of N, median, range, source" on every card
+    rates = [_clean(r.get("text")) for r in view.get("base_rates") or [] if isinstance(r, Mapping) and _clean(r.get("text"))]
+    if rates:
+        outside_text = (outside_text + " " + " ".join(rates[:3])).strip()
     result = ensemble(deal["question"], deal["deadline"], deal["resolution_criteria"], records, asks, n, outside_text)
     base, base_source = baseline(candidate, view)
     card = {
@@ -219,6 +223,7 @@ def build(candidate: Mapping[str, Any], view: Mapping[str, Any], records: Sequen
         "single_model_probability": vp.get("forecast_probability"),
         "baseline_probability": base, "baseline_source": base_source,
         "market_references": market_references(view.get("analysis") or []),
+        "base_rates": rates[:3],
     }
     if result.get("checked"):
         card.update({k: result[k] for k in ("probability", "plain_average", "spread", "n", "confidence", "models",
@@ -275,6 +280,8 @@ def text(card: Mapping[str, Any]) -> str:
         lines.append(f"PROBABILITY: none ({card.get('reason')})")
     for s in card.get("signposts") or []:
         lines.append(f"  WATCH: {s['event']} -> {s['moves']} ({s['why']})")
+    for rate in card.get("base_rates") or []:   # v13.42
+        lines.append(f"  BASE RATE: {rate[:300]}")
     lines.append(f"WRONG IF: {card.get('would_prove_wrong') or 'not stated'}")
     if card.get("reader_action"):
         lines.append(f"FOR THE READER ({_clean(card.get('reader'))[:80]}...): {card['reader_action']}"

@@ -171,7 +171,7 @@ def example_topic(text: str) -> str:
 STRONG_GAPS = {"primary_document", "rules", "precedent", "numbers", "regulation", "filing"}
 # v13.41.2: the story's own timeline (EVID-TIMELINE-) is dated news, not a document - it no longer makes a gap "strong"
 # (source_tiers also ranks it as context, tier 3)
-STRONG_PREFIXES = ("EVID-FILING-", "EVID-PRIMARY-", "EVID-STATUTE-", "EVID-PROCEDURE-", "EVID-PRECEDENT-",
+STRONG_PREFIXES = ("EVID-FILING-", "EVID-PRIMARY-", "EVID-STATUTE-", "EVID-PROCEDURE-", "EVID-PRECEDENT-", "EVID-BASERATE-",
                    "EVID-PARALLEL-", "EVID-FR-", "EVID-EU-", "EVID-SEC-", "EVID-FACT", "CASE:", "FACT:")
 _WORD = re.compile(r"[a-z][a-z\-]{2,}")
 
@@ -219,7 +219,7 @@ def evidence(view: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -> list
                         "cite": [eid] if cite is None else [_clean(c) for c in cite if _clean(c)]})
 
     pools = [view.get("filings"), view.get("primary"), view.get("statutes"), view.get("procedure"),
-             view.get("parallel"), view.get("precedents")]
+             view.get("parallel"), view.get("precedents"), view.get("base_rates")]   # v13.42: base rates
     for pool in pools:
         for r in pool or []:
             if isinstance(r, Mapping):
@@ -265,7 +265,7 @@ def choose(view: Mapping[str, Any], story_text: str, n: int | None = None) -> li
     score["scope"] = 10
     # v13.41.2: precedents are OTHER cases of the same kind; the story's own timeline is not one (it exists for
     # almost every story, so the probe ran - and spent a call - with nothing to compare against)
-    has_precedent = bool(view.get("cases") or view.get("precedents") or view.get("parallel"))
+    has_precedent = bool(view.get("cases") or view.get("precedents") or view.get("parallel") or view.get("base_rates"))
     score["precedent"] = 9 if has_precedent else -1
     score["third_party"] = max(score["third_party"], 1)
     ranked = sorted((s, -i, name) for i, (name, s) in enumerate(score.items()) if s > 0)

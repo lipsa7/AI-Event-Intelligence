@@ -46,7 +46,8 @@ MAX_ITEMS = 12
 EXCERPT_CHARS = 90_000
 FR_API = "https://www.federalregister.gov/api/v1/documents.json"
 FR_FIELDS = ("document_number", "title", "type", "publication_date", "effective_on", "comments_close_on",
-             "html_url", "raw_text_url", "citation", "docket_ids", "cfr_references", "agencies", "abstract")
+             "html_url", "raw_text_url", "citation", "docket_ids", "cfr_references", "agencies", "abstract",
+             "regulation_id_numbers")   # v13.42: RINs link a rule to its proposal and its OIRA review
 FR_AGENCIES = {"export": ("industry-and-security-bureau",),
                "merger": ("justice-department", "federal-trade-commission")}
 FR_TYPES = {"regulation": ("RULE", "PRORULE", "PRESDOCU", "NOTICE"), "export": ("RULE", "NOTICE"),
@@ -477,6 +478,12 @@ def screening_list(names: Sequence[str], as_of: str = "", get_json: Callable[...
     # v13.39.2 bug fix: the bulk file is about 34 MB (report C3), over the 25 MB default limit
     data = get_json(CSL_URL, None, 24, ("csl", 2.0), 80_000_000)
     rows = (data or {}).get("results") if isinstance(data, Mapping) else data
+    if not as_of:   # v13.42: today's names stored, so removals (which vanish from the list) are logged day by day
+        try:
+            from services import entity_list_history
+            entity_list_history.snapshot(rows or [])
+        except Exception:
+            pass
     out = []
     keys = [n.casefold() for n in names if len(n) >= 4]
     for row in rows or []:
@@ -492,7 +499,8 @@ def screening_list(names: Sequence[str], as_of: str = "", get_json: Callable[...
                 + (f"; programs: {', '.join(row.get('programs') or [])}" if row.get("programs") else "")
                 + (f"; listed from {start}" if start else "")
                 + (f"; Federal Register notice {row.get('federal_register_notice')}" if row.get("federal_register_notice") else "")
-                + ") - downloaded from data.trade.gov.")
+                + ") - Consolidated Screening List, International Trade Administration, U.S. Department of Commerce "
+                "(data.trade.gov).")
         out.append(_record("CSL", text, {"url": _clean(row.get("source_list_url")) or CSL_URL,
                                          "title": "Consolidated Screening List"}, {"csl_row": {"name": row.get("name"),
                                                                                               "source": row.get("source")}}))

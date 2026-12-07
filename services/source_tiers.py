@@ -60,7 +60,8 @@ def tier(record: Mapping[str, Any]) -> int:
         return 1
     if eid.startswith("EVID-STATUTE-"):
         return 1 if host and OFFICIAL.search(host) else 2
-    if eid.startswith(("EVID-PROCEDURE-", "EVID-TIMELINE-", "EVID-PARALLEL-", "EVID-ACTOR-", "EVID-PRECEDENT-")):
+    if eid.startswith(("EVID-PROCEDURE-", "EVID-TIMELINE-", "EVID-PARALLEL-", "EVID-ACTOR-", "EVID-PRECEDENT-",
+                       "EVID-BASERATE-")):   # v13.42: base rates are context
         return 3
     if _clean(record.get("gap_type")) in TIER1_GAP_TYPES and (not host or OFFICIAL.search(host)):
         return 1

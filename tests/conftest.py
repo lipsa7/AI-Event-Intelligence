@@ -104,6 +104,7 @@ def _no_variant_view_in_tests(monkeypatch):
     monkeypatch.setenv("EVENT_INTELLIGENCE_LEGAL_CONTEXT", "0")   # v13.34: no grounded context calls in older tests
     monkeypatch.setenv("EVENT_INTELLIGENCE_CLAUSE_FINDINGS", "0")
     monkeypatch.setenv("EVENT_INTELLIGENCE_GAP_PROBES", "0")          # v13.41: no probe calls in older tests
+    monkeypatch.setenv("EVENT_INTELLIGENCE_BASE_RATES", "0")         # v13.42: no base-rate downloads in older tests
     monkeypatch.setenv("EVENT_INTELLIGENCE_LEARNED_MOVES", "0")   # v13.35: the owner's learned moves never change tests
     monkeypatch.setenv("EVENT_INTELLIGENCE_BLIND", "0")
     monkeypatch.setenv("EVENT_INTELLIGENCE_PREDICTABILITY", "0")    # v13.36: no prediction calls in older tests

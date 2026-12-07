@@ -24,7 +24,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-VERSION = "v13.41.2"
+VERSION = "v13.42.1"
 
 
 def main() -> int:
@@ -146,6 +146,12 @@ def main() -> int:
                 print(f"  STATUTE: {line}")
             for line in entry.get("actors") or []:
                 print(f"  ACTOR: {line}")
+            br = entry.get("base_rate_receipt") or {}   # v13.42
+            if br:
+                print(f"Base rates: {br.get('published', 0)} published, {br.get('computed', 0)} computed"
+                      + (f"; failed {br.get('failed')}" if br.get("failed") else ""))
+            for line in entry.get("base_rates") or []:
+                print(f"  BASE RATE: {line}")
             gr = entry.get("gaps_receipt") or {}   # v13.41: gaps found by the probes
             if gr:
                 print(f"Gap probes {gr.get('probes')}: {gr.get('kept', 0)} gap(s) kept; dropped {gr.get('dropped') or {}}")

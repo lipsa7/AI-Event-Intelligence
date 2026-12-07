@@ -90,6 +90,18 @@ def build(orch: Any, labels: Sequence[str], rows: Sequence[Any], analysis: Seque
                 extra_records += prior
         except Exception as error:
             logger.info("precedents failed: %s", type(error).__name__)
+    try:   # v13.42: base rates and durations (research report of 7 Dec, "Data Sources ...")
+        from services import story_base_rates
+        if story_base_rates.on():
+            got = story_base_rates.build(view.get("story_type") or "other", list(labels), view, rows)
+            view["base_rates"] = got["records"]
+            view["base_rate_block"] = got["block"]
+            view["base_rate_receipt"] = got["receipt"]
+            extra_records += got["records"]
+            logger.info("base_rates=%s", json.dumps({"developments": list(labels)[:2], "receipt": got["receipt"]},
+                                                    ensure_ascii=False, default=str))
+    except Exception as error:
+        logger.info("base rates failed: %s", type(error).__name__)
     try:   # v13.39.1: flag self-reported, model-estimated, second-hand or interested sources for the writer
         from services import source_tiers
         view["source_caveat_block"] = source_tiers.caveat_block(list(rows) + list(extra_records))
