@@ -107,7 +107,13 @@ def report(scores: Sequence[Mapping[str, Any]], topics: Sequence[Mapping[str, An
     """Pooled vital recall per version on held-out (and dev) topics, and a per-topic sign test between versions."""
     from services import eval_stats
     # v13.39: a held-out topic whose expert piece shaped a built-in move is scored with the dev topics
-    split = {t["topic_id"]: ("dev" if t.get("contaminated") else t.get("split", "dev")) for t in topics}
+    # v13.41.2: also when the topic is one the gap-probe examples were written from (services/gap_probes.py)
+    try:
+        from services.gap_probes import example_topic
+    except Exception:
+        example_topic = lambda text: ""
+    split = {t["topic_id"]: ("dev" if t.get("contaminated") or example_topic(
+        " ".join(str(t.get(k) or "") for k in ("story", "title", "topic_id"))) else t.get("split", "dev")) for t in topics}
     out: dict[str, Any] = {"versions": {}}
     per_topic: dict[str, dict[str, float]] = {}
     for version in versions:

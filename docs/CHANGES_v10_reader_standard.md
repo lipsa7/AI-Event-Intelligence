@@ -1642,3 +1642,21 @@ Reviewed in this session: the probes read the right view keys (filings, primary,
 - A probe answer that parsed to a list or other non-object raised outside the probe's error handling and lost every probe of the story; it now counts as one failed probe.
 - `tools/fresh_run.py --estimate` did not count the probe calls (up to 5 a story, 40 for 8 stories); it now does, so the suggested ceiling covers them.
 - try_variants VERSION was still v13.40.2.
+
+## v13.41.2 (7 Dec 2026): gap probes - bugs, and filters that would block good gap insights
+
+Bugs in the probes:
+- **Precedent probe ran on the story's own timeline.** The story timeline exists for almost every story, so the precedent probe ran (one call) with no other case to compare; precedents now mean past cases, prior cases or parallel cases only.
+- **Timeline records counted as strong evidence.** `EVID-TIMELINE-` (dated news of this story) made a news-only gap pass as "document-backed"; it is no longer strong (prior cases, `EVID-PRECEDENT-`, now are).
+- **Gaps resting only on a past case ranked first** although they give the insight no record id for its overlooked fact (overlooked_fact_missing would drop it); gaps with a citable record now rank first, and a case-only gap is marked "no record to cite".
+- **The writer was given "C1" instead of the consensus words.** The probe numbers consensus lines C1, C2...; the writer never sees that numbering, so it could not copy the words into consensus_quote (consensus_not_quoted). The gap now carries the claim's own words.
+
+Filters that would have blocked good gap insights:
+- **Forecast conflict.** The new gap_build step said "make the forecast the dated event that will settle it", but the forecast checks reject a scheduled event merely happening (a hearing held, a rule taking effect) and anything outside 7-180 days. The step and the probe now ask for the uncertain OUTCOME that an event 7-180 days away will show.
+- **Jargon was fatal.** A banned phrase ("moat", "arms race", "blind spot", ...) was not in the mechanical list, so after one repair the insight was dropped; it is now repaired again like the length and figure faults.
+
+Evaluation fairness:
+- Some probe examples are the expert insights of topics the app is scored against (Tech Policy Press on Meta's settlement, the design-versus-content claims point on Garcia and Section 230, and the typed topics of 7 Dec). `gap_probes.EXAMPLE_TOPICS` lists them, and `nugget_eval` scores a held-out topic about one of them with the dev topics.
+
+Reviewed and left as they are (deliberate, research-backed): first sentence at most 25 words (report of 22 Nov, now repaired twice), forecast window 7-180 days, overlooked fact already used by the consensus, near-copy, model-predictable, analysis cited as fact.
+- Tests: 7 more in `tests/test_v13_41_gap_probes.py` (16). Full suite: no new failures.

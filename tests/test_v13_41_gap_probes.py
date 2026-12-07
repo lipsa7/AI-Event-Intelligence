@@ -105,3 +105,60 @@ def test_fresh_run_estimate_counts_the_probe_calls(monkeypatch):
     monkeypatch.setenv("EVENT_INTELLIGENCE_GAP_PROBES", "0")
     without = fresh.per_story_new_calls()["other"]
     assert with_probes[1] - without[1] == 5 and with_probes[0] > without[0]
+
+
+# ---------------------------------------------------------------- v13.41.2
+def test_story_timeline_alone_does_not_run_the_precedent_probe():
+    from services import gap_probes
+    assert "precedent" not in gap_probes.choose({"timeline": [{"date": "2026-01-01"}]}, "a story")
+    assert "precedent" in gap_probes.choose({"precedents": [{"evidence_id": "EVID-PRECEDENT-1"}]}, "a story")
+
+
+def test_timeline_records_are_not_strong_evidence():
+    from services import gap_probes
+    ev = gap_probes.evidence({}, [{"evidence_id": "EVID-TIMELINE-1", "text": "On 1 May the state filed."}])
+    assert ev[0]["strong"] is False
+
+
+def test_gaps_with_a_citable_record_rank_first():
+    from services import gap_probes
+    ev_ids = {"CASE:C1": {"strong": True}, "EVID-FILING-1": {"strong": True}}
+    case_only = {"probe": "precedent", "consensus": "C1", "cases": ["C1"], "evidence_ids": ["CASE:C1"], "cite_ids": [], "named_party": "X", "settled_by": "a ruling",
+                 "record_shows": "Earlier cases settled for 5 years", "consequence": "c"}
+    filing = {"evidence_ids": ["EVID-FILING-1"], "cite_ids": ["EVID-FILING-1"], "named_party": "", "settled_by": "",
+              "record_shows": "The petition asks for an evaluator", "consequence": "c"}
+    assert gap_probes.rank_key(filing, ev_ids) > gap_probes.rank_key(case_only, ev_ids)
+    assert "no record to cite" in gap_probes.block([case_only])
+
+
+def test_heldout_topics_the_examples_came_from_score_as_dev():
+    from services import nugget_eval
+    topics = [{"topic_id": "meta", "split": "heldout", "story": "Meta settles with states over teen safety"},
+              {"topic_id": "other", "split": "heldout", "story": "A new rule on drones"}]
+    scores = [{"topic_id": t, "version": "v1", "support": "1.0", "vital": "1"} for t in ("meta", "other")]
+    out = nugget_eval.report(scores, topics, ["v1"])["versions"]["v1"]
+    assert out["heldout"]["topics"] == 1 and out["dev"]["topics"] == 1
+
+
+def test_consensus_label_becomes_the_claims_own_words():
+    from services import gap_probes
+    view = {"claims": [{"claim": "The state will win a quick injunction against the company."}],
+            "filings": [{"evidence_id": "EVID-FILING-1", "text": "The petition asks only for an evaluator."}]}
+    answer = {"gaps": [{"consensus": "C1", "record_shows": "The petition asks only for a court-appointed evaluator, not a ban",
+                        "evidence_ids": ["EVID-FILING-1"], "consequence": "Releases continue", "named_party": "the company",
+                        "settled_by": "the ruling on the evaluator request"}]}
+    got = gap_probes.run(view, [], ["story"], lambda p: answer, "story")
+    assert got["gaps"][0]["consensus"].startswith("The state will win")
+    assert 'consensus says: "The state will win' in got["block"]
+
+
+def test_probe_and_move_ask_for_an_outcome_inside_the_forecast_window():
+    from services import analytic_moves, gap_probes
+    assert "7 to 180 days" in gap_probes.prompt("scope", ["s"], ["c"], [{"id": "E", "text": "t"}])
+    text = analytic_moves.MOVES["gap_build"]["instruction"]
+    assert "OUTCOME" in text and "7 to 180 days" in text and "consensus_quote" in text
+
+
+def test_jargon_is_repairable_not_fatal():
+    from services import variant_view
+    assert variant_view.only_mechanical(["jargon:moat", "thesis_30_words"])

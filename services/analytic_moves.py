@@ -86,8 +86,10 @@ MOVES: dict[str, dict[str, str]] = {
         "source": "the common move of the 8-9 rated expert insights of 6-7 Dec (services/gap_probes.py)",
         "instruction": "Build the insight on ONE gap from GAPS FOUND - preferably one with a primary document or "
                        "precedent and a named outside party. Say what everyone says, what the record shows instead "
-                       "(quote it and cite the record id), what follows for whom, and make the forecast the dated event "
-                       "that will settle which side is right. Put the gap's record in overlooked_evidence_id."},
+                       "(quote it and cite the record id), what follows for whom, and make the forecast the OUTCOME "
+                       "(not merely that the event takes place) of an event 7 to 180 days away that will show which "
+                       "side is right. Copy the consensus line's exact words into consensus_quote, and put the gap's "
+                       "record in overlooked_evidence_id."},
     # v13.34 (expert comparison of 6 Dec): the mechanisms behind the best expert insights on the state suits
     "clause_consequence": {
         "source": "Tech Policy Press on Meta's settlement (rivals clause); AnalysisBank per-signal execution",

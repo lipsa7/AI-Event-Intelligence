@@ -143,8 +143,35 @@ PROBES: dict[str, dict[str, Any]] = {
     },
 }
 
+# v13.41.2: the stories whose expert insights the probe examples were written from. A held-out test topic about
+# one of them has, in effect, been shown the answer, so services/nugget_eval.py scores it with the dev topics.
+EXAMPLE_TOPICS = (
+    ("Tech Policy Press - Meta settlement value conditional on rivals", r"\bmeta\b.*\bsettle|\bsettle.*\bmeta\b"),
+    ("Platformer / Lawfare - design claims proceed, content claims barred", r"section 230|\bgarcia\b|design (?:defect )?claims"),
+    ("SemiAnalysis - headline training cost", r"deepseek"),
+    ("SemiAnalysis - paused build-out, rising capex", r"microsoft.*(?:pause|data ?cent)"),
+    ("Moody's - leases not yet started, lease terms", r"moody'?s|hyperscaler lease"),
+    ("Jones Walker - AI Act delay left Article 50", r"ai act.*(?:delay|omnibus|article 50)|digital omnibus"),
+    ("WilmerHale - diffusion rule rescinded", r"diffusion rule"),
+    ("Lawfare - chip licence revenue share", r"revenue[- ]share|h20|mi308"),
+    ("Institute for Law & AI - state-law executive order", r"executive order 14365|state ai laws?"),
+    ("CSIS - customs refused licensed chips", r"h200"),
+    ("Jones Day - mirrored export rules", r"mofcom|rare[- ]earth.*(?:control|notice)"),
+    ("Squire Patton Boggs / CSIS - paired suspensions after the truce", r"busan|affiliates rule"),
+    ("Grid Strategies - overstated data-centre load", r"load (?:growth|forecast)"),
+    ("IFR - off-balance-sheet vehicle", r"blue owl|hyperion"),
+)
+
+
+def example_topic(text: str) -> str:
+    low = _clean(text).casefold()
+    return next((name for name, pattern in EXAMPLE_TOPICS if re.search(pattern, low)), "")
+
+
 STRONG_GAPS = {"primary_document", "rules", "precedent", "numbers", "regulation", "filing"}
-STRONG_PREFIXES = ("EVID-FILING-", "EVID-PRIMARY-", "EVID-STATUTE-", "EVID-PROCEDURE-", "EVID-TIMELINE-",
+# v13.41.2: the story's own timeline (EVID-TIMELINE-) is dated news, not a document - it no longer makes a gap "strong"
+# (source_tiers also ranks it as context, tier 3)
+STRONG_PREFIXES = ("EVID-FILING-", "EVID-PRIMARY-", "EVID-STATUTE-", "EVID-PROCEDURE-", "EVID-PRECEDENT-",
                    "EVID-PARALLEL-", "EVID-FR-", "EVID-EU-", "EVID-SEC-", "EVID-FACT", "CASE:", "FACT:")
 _WORD = re.compile(r"[a-z][a-z\-]{2,}")
 
@@ -236,7 +263,9 @@ def choose(view: Mapping[str, Any], story_text: str, n: int | None = None) -> li
         hits = sum(1 for t in probe["triggers"] if t in text)
         score[name] = min(3, hits)
     score["scope"] = 10
-    has_precedent = bool(view.get("cases") or view.get("precedents") or view.get("parallel") or view.get("timeline"))
+    # v13.41.2: precedents are OTHER cases of the same kind; the story's own timeline is not one (it exists for
+    # almost every story, so the probe ran - and spent a call - with nothing to compare against)
+    has_precedent = bool(view.get("cases") or view.get("precedents") or view.get("parallel"))
     score["precedent"] = 9 if has_precedent else -1
     score["third_party"] = max(score["third_party"], 1)
     ranked = sorted((s, -i, name) for i, (name, s) in enumerate(score.items()) if s > 0)
@@ -259,7 +288,8 @@ def prompt(name: str, labels: Sequence[str], consensus: Sequence[str], ev: Seque
               "and be something a reader of the headlines would not already know. If the records show no such gap, "
               'return no gaps.\nJSON {"gaps":[{"consensus":"C1 or none said","record_shows":"one sentence",'
               '"evidence_ids":[""],"consequence":"one sentence, for a named party","named_party":"",'
-              '"settled_by":"a dated, observable event"}]}')
+              '"settled_by":"an outcome still uncertain today that a dated event 7 to 180 days away will show '
+              '(what will be decided or measured - not just that a hearing is held or a rule takes effect)"}]}')
 
 
 # ---------------------------------------------------------------- checks by code
@@ -289,7 +319,10 @@ def verify(gap: Mapping[str, Any], ev_ids: Mapping[str, Mapping[str, str]], cons
 def rank_key(gap: Mapping[str, Any], ev_ids: Mapping[str, Mapping[str, str]]) -> tuple:
     strong = sum(1 for i in gap["evidence_ids"] if ev_ids.get(i, {}).get("strong"))
     has_number = bool(re.search(r"\d", gap.get("record_shows", "") + gap.get("consequence", "")))
-    return (strong > 0, bool(gap.get("named_party")), bool(_clean(gap.get("settled_by"))), has_number, strong)
+    # v13.41.2: a gap resting only on a past case has no record id the insight can cite as its overlooked fact
+    # (overlooked_fact_missing would drop it), so gaps with a citable record come first
+    return (bool(gap.get("cite_ids")), strong > 0, bool(gap.get("named_party")), bool(_clean(gap.get("settled_by"))),
+            has_number, strong)
 
 
 def run(view: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], labels: Sequence[str],
@@ -317,7 +350,11 @@ def run(view: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], labels: Sequ
         for raw in (data.get("gaps") or [])[:2]:
             if not isinstance(raw, Mapping):
                 continue
-            gap = {"probe": name, "consensus": _clean(raw.get("consensus"))[:200],
+            ref = _clean(raw.get("consensus"))
+            label = re.fullmatch(r"C(\d+)\.?", ref, re.I)
+            if label and 0 < int(label.group(1)) <= len(consensus):   # v13.41.2: give the writer the claim's words
+                ref = consensus[int(label.group(1)) - 1]
+            gap = {"probe": name, "consensus": ref[:300],
                    "record_shows": _clean(raw.get("record_shows"))[:400],
                    "evidence_ids": [_clean(i) for i in raw.get("evidence_ids") or [] if _clean(i)][:4],
                    "consequence": _clean(raw.get("consequence"))[:300], "named_party": _clean(raw.get("named_party"))[:80],
@@ -349,9 +386,10 @@ def block(gaps: Sequence[Mapping[str, Any]]) -> str:
         return ""
     lines = []
     for g in gaps:
-        lines.append(f"- [{g['probe']}] consensus ({g['consensus']}) vs record: {g['record_shows']} "
+        lines.append(f"- [{g['probe']}] consensus says: \"{g['consensus']}\" - but the record shows: {g['record_shows']} "
                      + (f"[cite {', '.join(g['cite_ids'])}]" if g.get("cite_ids") else "")
                      + (f" [past case: {', '.join(g['cases'])}]" if g.get("cases") else "")
+                     + ("" if g.get("cite_ids") else " (no record to cite: use only together with a gap that has one)")
                      + f"; consequence: {g['consequence']}"
                      + (f" (for {g['named_party']})" if g.get("named_party") else "")
                      + (f"; settled by: {g['settled_by']}" if g.get("settled_by") else ""))

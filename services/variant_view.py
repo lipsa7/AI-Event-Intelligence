@@ -824,7 +824,7 @@ MECHANICAL_PROBLEMS = ("thesis_", "call_horizon_", "routine_call", "forecast_sch
                        "consensus_not_quoted", "actor_not_in_chain", "no_number", "date_not_in_primary",
                        "section_not_in_primary", "eccn_not_in_rule", "number_not_in_", "percent_not_in_filing",
                        "price_not_in_snapshot", "benchmark_not_in_primary", "note_heading_missing", "arithmetic_wrong",
-                       "entity_not_on_list")
+                       "entity_not_on_list", "jargon:")   # v13.41.2: a banned phrase is replaced, not fatal
 
 
 def only_mechanical(problems: Sequence[str]) -> bool:
