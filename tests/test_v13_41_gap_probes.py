@@ -162,3 +162,33 @@ def test_probe_and_move_ask_for_an_outcome_inside_the_forecast_window():
 def test_jargon_is_repairable_not_fatal():
     from services import variant_view
     assert variant_view.only_mechanical(["jargon:moat", "thesis_30_words"])
+
+
+def test_v13_42_3_obvious_gaps_rank_last_and_a_second_candidate_uses_the_next_gap(monkeypatch):
+    """A gap fresh models reach from the headline is marked obvious and ranked last; with two non-obvious gaps the
+    app builds one candidate on each, so the pairwise ranking - not the writer - picks the stronger finding."""
+    from services import predictability
+    obvious_text = "rivals gain share while OpenAI waits for the evaluator"
+
+    def fake_check(text, predicted, service=None):
+        return {"checked": True, "max": 0.95 if "rivals gain share" in text else 0.3, "predictable": "rivals gain share" in text}
+    monkeypatch.setattr(predictability, "check", fake_check)
+    gaps = [{"consensus": "C1", "record_shows": "The order covers only OpenAI, leaving rival chatbots free to ship",
+             "evidence_ids": ["EVID-FILING-A"], "consequence": obvious_text, "named_party": "Anthropic", "settled_by": "ruling"},
+            {"consensus": "C2", "record_shows": "Penalties sought differ fourfold between the parallel state suits filed",
+             "evidence_ids": ["FACT:1"], "consequence": "Iowa's case carries the larger exposure", "named_party": "OpenAI",
+             "settled_by": "the first penalty ruling"},
+            {"consensus": "none said", "record_shows": "The order names an evaluator but sets no criteria for approving models",
+             "evidence_ids": ["EVID-FILING-A"], "consequence": "approval timing would be open-ended for releases",
+             "named_party": "OpenAI customers", "settled_by": "the court's injunction order text"}]
+    calls = iter([{"gaps": gaps[:2]}, {"gaps": gaps[2:]}])
+    out = gap_probes.run(VIEW, ROWS, ["Texas sues OpenAI"], lambda p: next(calls, {"gaps": []}), "x",
+                         predicted=["Rivals gain share while OpenAI waits"])
+    assert out["receipt"]["obvious"] == 1 and out["gaps"][-1]["obvious"] and out["gaps"][-1]["label"] == "G3"
+    assert [g["label"] for g in out["gaps"]] == ["G1", "G2", "G3"] and "OBVIOUS" in out["block"]
+    view = dict(VIEW, gaps=out["gaps"], gaps_block=out["block"])
+    chosen = analytic_moves.select(view, ROWS)
+    assert chosen[:2] == ["gap_build", "gap_build_2"]
+    all_obvious = dict(VIEW, gaps=[dict(out["gaps"][-1])])
+    assert analytic_moves.signals(all_obvious, ROWS)["gap_build"] == 2.0
+    assert analytic_moves.signals(all_obvious, ROWS)["gap_build_2"] == 0.0

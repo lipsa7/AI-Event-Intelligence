@@ -84,12 +84,19 @@ MOVES: dict[str, dict[str, str]] = {
     # v13.41 (owner, 7 Dec: learn how top analysts find the non-obvious): build on a gap found by the probes
     "gap_build": {
         "source": "the common move of the 8-9 rated expert insights of 6-7 Dec (services/gap_probes.py)",
-        "instruction": "Build the insight on ONE gap from GAPS FOUND - preferably one with a primary document or "
-                       "precedent and a named outside party. Say what everyone says, what the record shows instead "
+        "instruction": "Build the insight on gap G1 from GAPS FOUND (if G1 is marked OBVIOUS, use the first gap that "
+                       "is not) - the strongest: a primary document or precedent and a named outside party. Say what everyone says, what the record shows instead "
                        "(quote it and cite the record id), what follows for whom, and make the forecast the OUTCOME "
                        "(not merely that the event takes place) of an event 7 to 180 days away that will show which "
                        "side is right. Copy the consensus line's exact words into consensus_quote, and put the gap's "
                        "record in overlooked_evidence_id."},
+    "gap_build_2": {
+        "source": "v13.42.4: a second candidate on the next gap, so the ranking chooses between findings",
+        "instruction": "Build the insight on the SECOND gap in GAPS FOUND that is not marked OBVIOUS (not the first). "
+                       "Say what everyone says, what the record shows instead (quote it and cite the record id), what "
+                       "follows for whom, and make the forecast the OUTCOME (not merely that the event takes place) of "
+                       "an event 7 to 180 days away that will show which side is right. Copy the consensus line's exact "
+                       "words into consensus_quote, and put the gap's record in overlooked_evidence_id."},
     # v13.34 (expert comparison of 6 Dec): the mechanisms behind the best expert insights on the state suits
     "clause_consequence": {
         "source": "Tech Policy Press on Meta's settlement (rivals clause); AnalysisBank per-signal execution",
@@ -286,7 +293,12 @@ def signals(view: Mapping[str, Any], records: Sequence[Mapping[str, Any]]) -> di
         # v13.34: strongest when the filings were actually read, or when parallel cases were found
         "clause_consequence": 3.5 if view.get("findings") else (2.5 if view.get("filings") else 0.0),
         # v13.41: first choice when the probes found a gap backed by a document, rule, precedent or computed fact
-        "gap_build": 4.0 if view.get("gaps") else 0.0,
+        # v13.42.4: weaker when every gap is obvious (fresh models reach it from the headline); a second candidate
+        # is built on the next non-obvious gap, so the pairwise ranking - not the writer - picks the stronger finding
+        "gap_build": (4.0 if any(not g.get("obvious") for g in view.get("gaps") or [] if isinstance(g, Mapping))
+                      else 2.0) if view.get("gaps") else 0.0,
+        "gap_build_2": 3.9 if sum(1 for g in view.get("gaps") or [] if isinstance(g, Mapping)
+                                  and not g.get("obvious")) >= 2 else 0.0,
         "parallel_divergence": 3.0 if len([r for r in view.get("parallel") or [] if isinstance(r, Mapping)
                                           and "parallel_case" in r]) >= 2 else 0.0,
     }

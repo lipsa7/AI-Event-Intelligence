@@ -31,9 +31,15 @@ def _clean(value: Any) -> str:
     return " ".join(str(value or "").split())
 
 
+def _key_re(key: str) -> re.Pattern[str]:
+    key = key.strip()
+    return re.compile(r"(?<![a-z0-9])" + re.escape(key) + ("" if key.endswith("-") else r"(?![a-z])"))
+
+
 def vendors_in(text: str) -> list[str]:
-    low = " " + _clean(text).casefold() + " "
-    return [v for v, keys in VENDORS.items() if any(k in low for k in keys)]
+    """Vendors named as whole words (v13.42.3: "nova" inside "innovation" no longer means Amazon)."""
+    low = _clean(text).casefold()
+    return [v for v, keys in VENDORS.items() if any(_key_re(k).search(low) for k in keys)]
 
 
 def _median_gap(dates: Sequence[str]) -> str:

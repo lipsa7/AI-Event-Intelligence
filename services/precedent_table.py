@@ -108,8 +108,11 @@ def matching(story_type: str, text: str, table: Sequence[Mapping[str, Any]], min
 
 
 def summary_text(matched: Sequence[Mapping[str, Any]], as_of: str = "") -> str:
-    resolved = [r for r in matched if r.get("outcome_class") not in {"pending", ""}
-                and (not as_of or not r.get("resolved_date") or r["resolved_date"][:10] <= as_of[:10])]
+    # blind runs (v13.42.3 fix): an outcome counts only if its date is known and on or before as-of; a case filed
+    # after as-of did not exist yet. Before, an outcome with no date was counted in every back-test.
+    resolved = [r for r in matched if r.get("outcome_class") not in {"pending", "", "other"}
+                and (not as_of or (r.get("resolved_date") and r["resolved_date"][:10] <= as_of[:10]
+                                   and not (r.get("filed_date") and r["filed_date"][:10] > as_of[:10])))]
     from services.story_base_rates import MIN_N, summary
     n_total = len(resolved)
     counts = Counter(r["outcome_class"] for r in resolved)
@@ -126,6 +129,10 @@ def records(story_type: str, text: str, view: Mapping[str, Any] | None = None, a
     if not matched:
         return []
     from services.story_base_rates import record
+    if as_of:
+        matched = [r for r in matched if not (r.get("filed_date") and r["filed_date"][:10] > as_of[:10])]
+        if not matched:
+            return []
     sources = [r.get("source_url") for r in matched if r.get("source_url")]
     return [record("CASES", summary_text(matched, as_of), {"url": sources[0] if sources else "",
                                                           "title": "coded precedent table"},

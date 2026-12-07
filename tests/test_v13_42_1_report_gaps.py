@@ -221,3 +221,71 @@ def test_poller_reads_atom_huggingface_and_tickers(monkeypatch):
     hf = poller.huggingface(("Qwen",), 0)
     assert hf[0]["key"] == "HF:Qwen/Qwen9-7B" and hf[0]["url"].endswith("Qwen/Qwen9-7B")
     assert 90 <= len(poller.WATCH_TICKERS) <= 110 and len(set(poller.WATCH_TICKERS)) == len(poller.WATCH_TICKERS)
+
+
+# ---------------------------------------------------------------- v13.42.2: bug check of v13.42
+def test_precedents_in_blind_runs_need_a_dated_outcome_and_a_filing_before_as_of():
+    from services import precedent_table
+    rows = [{"case_id": f"C{i}", "outcome_class": "settled", "filed_date": "2020-01-01",
+             "resolved_date": "2021-01-01", "days": 366} for i in range(5)]
+    rows += [{"case_id": "UNDATED", "outcome_class": "dismissed", "filed_date": "2020-01-01", "resolved_date": ""},
+             {"case_id": "LATER", "outcome_class": "dismissed", "filed_date": "2024-01-01", "resolved_date": "2024-06-01"}]
+    text = precedent_table.summary_text(rows, as_of="2023-01-01")
+    assert "5 of 5 settled" in text and "dismissed" not in text
+    assert "dismissed" in precedent_table.summary_text(rows)   # live runs still count them
+
+
+def test_entity_list_snapshot_ignores_a_truncated_download_and_blind_runs_see_only_past_snapshots(tmp_path):
+    from services import entity_list_history as elh
+    full = [{"name": f"Firm {i}"} for i in range(100)]
+    assert elh.snapshot(full, "2026-12-01", tmp_path) == []
+    assert elh.snapshot(full[:10], "2026-12-02", tmp_path) == []   # truncated: no 90 false removals
+    assert not (tmp_path / "2026-12-02.json").exists()
+    assert elh.snapshot(full[1:], "2026-12-03", tmp_path) == ["Firm 0"]
+    assert elh.removal_log(tmp_path) == [("2026-12-03", "Firm 0")]
+    assert elh.removal_log(tmp_path, as_of="2026-12-02") == []
+
+
+def test_vendor_names_match_whole_words():
+    from services import price_history
+    assert price_history.vendors_in("a wave of innovation in chips") == []
+    assert price_history.vendors_in("Amazon Nova Pro and GPT-5 pricing") == ["openai", "amazon"]
+    assert price_history.vendors_in("Meta cuts Llama prices") == ["meta"]
+
+
+def test_rule_durations_follow_next_pages():
+    calls = []
+
+    def get_json(url, *a, **k):
+        calls.append(url)
+        if "PRORULE" in url:
+            return {"results": [{"regulation_id_numbers": [f"R{i}"], "publication_date": "2018-01-01"} for i in range(6)]}
+        if url.startswith("NEXT"):
+            return {"results": [{"regulation_id_numbers": [f"R{i}"], "publication_date": "2021-01-01"} for i in range(3, 6)]}
+        return {"results": [{"regulation_id_numbers": [f"R{i}"], "publication_date": "2021-01-01"} for i in range(3)],
+                "next_page_url": "NEXT"}
+    got = story_base_rates.rule_durations("epa", "2022-01-01", get_json, years=2)
+    assert len(got["days"]) == 6 and any(c == "NEXT" for c in calls)
+
+
+def test_oira_rin_is_taken_from_the_rin_tag():
+    xml = ("<ROWS><ROW><PRINTED_RIN_NOTE>see</PRINTED_RIN_NOTE><RIN>0694-AJ01</RIN><AGENCY_CODE>0694</AGENCY_CODE>"
+           "<TITLE>Rule</TITLE><DATE_RECEIVED>2026-01-02</DATE_RECEIVED></ROW></ROWS>")
+    assert story_base_rates.oira_reviews(xml)[0]["rin"] == "0694-AJ01"
+
+
+def test_too_few_cases_and_prices_do_not_count_as_precedents():
+    from services import gap_probes
+    few = {"evidence_id": "EVID-BASERATE-CASES-X", "text": "Coded precedents: 2 of 2 settled - too few cases"}
+    prices = {"evidence_id": "EVID-BASERATE-PRICES-X", "text": "Price history"}
+    pub = {"evidence_id": "EVID-BASERATE-PUB-X", "text": "Base rate - 59 of 2,031"}
+    assert "precedent" not in gap_probes.choose({"base_rates": [few, prices]}, "a lawsuit story", n=10)
+    assert "precedent" in gap_probes.choose({"base_rates": [pub]}, "a lawsuit story", n=10)
+
+
+def test_second_gap_move_asks_for_an_outcome_and_the_consensus_words():
+    from services import analytic_moves, gap_probes
+    text = analytic_moves.MOVES["gap_build_2"]["instruction"] if hasattr(analytic_moves, "MOVES") else ""
+    assert "OUTCOME" in text and "consensus_quote" in text and "dated event that will settle it" not in text
+    footer = gap_probes.block([{"probe": "x", "consensus": "c", "record_shows": "r", "consequence": "q"}])
+    assert "dated event that will settle it" not in footer

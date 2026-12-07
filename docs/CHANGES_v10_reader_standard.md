@@ -1694,3 +1694,34 @@ Kept as decided: the report says to block any forecast with N < 5; the app label
 Not built, with reasons: HSR FY2015-FY2025 tables (PDF tables differ by year; the published figures are already in); EC and CMA per-case durations (case pages, no bulk file); EP Legislative Observatory, EUR-Lex OJ alerts, GovDelivery and state-AG feeds (no stable keyless feed found); NAAG antitrust database and Marquette (sources for coding rows into `config/precedent_cases.csv` by hand); S-1 to pricing gaps (needs a matched IPO list); ISO queues, Grid Status, FERC and IRP filings, LBNL project file (per-ISO formats or registration); CourtListener alerts (needs an account; `fill-dates` uses the API); IR transcripts (copyright); an EC press feed (not verified).
 - Fixed before release (bug check of 7 Dec): (1) the timetable parser read every dated table on the page, so a legal-deadline row could be taken as a rule step - it now reads only the table after the last "Timetable" heading that has rows; (2) an advance notice (ANPRM) counted as the proposed rule in "listing to proposal"; (3) an EIA error page served with status 200 was cached for 30 days and hid that month - only a real workbook is cached; (4) blind runs read the EIA file for the month just before as-of, which EIA publishes late in the next month (after as-of) - they now start two months back; (5) an Epoch download failure was swallowed and no longer showed in base_rate_receipt["failed"] - it is raised again when EIA gives nothing either; (6) the edition list read the whole rest of the page, so a later link naming another edition could be counted - it reads only the list.
 - Tests: `tests/test_v13_42_1_report_gaps.py` (14). Full suite: no new failures.
+
+## v13.42.2 (7 Dec 2026): the fresh-run call estimate counts every stage
+
+Review of 7 Dec: `tools/fresh_run.py` left out three kinds of Gemini call that every explored story makes. All of them count on the shared ceiling, because grounded searches count too.
+- The story-so-far timeline: 2 calls.
+- The law-firm and policy consensus searches added in v13.32.2: 2 calls.
+- The forecast cards: each kept candidate's forecast is asked 6 times round-robin over Gemini and the Groq models, plus one reader-action call. Typically about a third of the samples go to Gemini; at worst all of them do, if the Groq models fail.
+
+Together that is about 10 missing calls per story typically and up to 18 at worst. A run using the old suggestion could run out of calls on its last stories, which would then lose their filings, probes or forecast cards. `per_story_new_calls()` now adds them, read from the code's own settings (`VARIANT_KEEP`, `CONSENSUS_ANGLES`, `forecast_card.samples()`, the timeline switch). On the repository's logged runs, the suggestion for 8 stories rises from 480 to 576, with a worst case of 726.
+
+## v13.42.3 (7 Dec 2026): bug check of v13.42 (made alongside v13.42.2 in the other session)
+
+- **Back-tests counted outcomes from the future.** The precedent table counted a coded outcome with no date in every blind run, and cases filed after the as-of date. An outcome now counts only when its date is known and on or before as-of, and a case filed later is left out.
+- **Removals leaked into back-tests.** The Entity List removal log read every stored snapshot; blind runs now read only snapshots up to as-of.
+- **A failed screening-list download would log thousands of false removals.** A snapshot with under 80% of the previous day's names (on a list of 100 or more) is not saved or compared.
+- **"nova" inside "innovation" was read as Amazon** (and similar substrings): vendor names now match whole words.
+- **Rule durations read only the first 1,000 results of each two-year window.** Agencies such as EPA publish more; the next pages are now followed (up to 4 per window).
+- **OIRA's rule number could come from a different tag containing "RIN".** The RIN tag itself is read first.
+- **A "too few cases" line went into the forecast judges' outside view.** It stays printed on the card but is no longer given as a base rate.
+- **Any base-rate record switched on the precedent probe** (a price list, a power-plant pipeline or an agency timetable), spending a call with no past case to compare - what v13.41.2 had fixed for the story timeline. Only published rates, coded cases, rule and review durations and Entity List history count, and not a "too few cases" line.
+- Tests: 7 more in `tests/test_v13_42_1_report_gaps.py` (21). Full suite: no new failures.
+
+## v13.42.4 (7 Dec 2026, other session): the ranking, not the writer, picks the stronger finding
+
+The owner asked how to fix "the model choosing a weaker finding". The writer used to get every gap and pick one. That one choice decided the idea, and a weak or obvious gap could win.
+- **Obvious gaps are found before writing.** Each gap is compared, by meaning, with what fresh models say from the bare news (`services/predictability.py`). The predictions are made once per story and now shared by the gap stage and the candidate check (`_story_predictions`), so this adds no calls. A gap the models already reach is marked OBVIOUS, ranked last and labelled in the prompt "do not build on it". The receipt counts the obvious gaps.
+- **Gaps are numbered G1-G4, strongest first:** non-obvious, then a citable record, strong evidence, a named outside party, a dated test, and a figure.
+- **Two candidates, one per finding.** `gap_build` builds on G1, or the first non-obvious gap. The new `gap_build_2` builds on the second non-obvious gap. The existing order-swapped pairwise ranking chooses between the two ideas, instead of the writer choosing between findings unseen. If every gap is obvious, `gap_build` drops in priority (2.0) and other reasoning steps lead.
+- **Cost:** one more writing call per story, only when there are two non-obvious gaps. It takes the place of the weakest of the 4 reasoning steps, so the number of calls stays the same.
+- **Tests:** one new test in `tests/test_v13_41_gap_probes.py`. Full suite: no new failures (67, all from missing libraries).
+- Review fixes (this session, before release): (1) the new second-gap move told the writer to make "the dated event that will settle it" the forecast - the wording v13.41.1 removed, because the forecast checks reject a scheduled event merely happening; it now asks for the uncertain outcome of an event 7-180 days away, and to copy the consensus words into consensus_quote (also missing, so consensus_not_quoted would have failed it); the GAPS FOUND footer carried the same old wording and is fixed too; (2) the package was built on v13.42.2, so its gap_probes.py undid v13.42.3's fix (any base-rate record switched on the precedent probe) - merged back. Numbered v13.42.4 because this session's v13.42.3 was released first.

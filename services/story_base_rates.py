@@ -145,8 +145,14 @@ def _fr_rows(agency: str, doc_type: str, start: str, end: str, get_json: Callabl
               ("fields[]", "regulation_id_numbers"), ("fields[]", "publication_date"), ("fields[]", "document_number"),
               ("per_page", "1000"), ("order", "oldest")]
     url = FR_API + "?" + "&".join(f"{quote(k, safe='[]')}={quote_plus(v)}" for k, v in params)
-    data = get_json(url, None, 24 * 7, ("fr", 1.0))
-    return list((data or {}).get("results") or [])
+    out: list[Mapping[str, Any]] = []
+    for _ in range(4):   # v13.42.3: large agencies publish over 1,000 rules in two years - follow the next pages
+        data = get_json(url, None, 24 * 7, ("fr", 1.0)) or {}
+        out += list(data.get("results") or [])
+        url = _clean(data.get("next_page_url"))
+        if not url:
+            break
+    return out
 
 
 def _windows(end_d: date, years: int, step: int = 2) -> list[tuple[str, str]]:
@@ -197,6 +203,8 @@ def duration_record(result: Mapping[str, Any]) -> dict[str, Any]:
 
 # ---------------------------------------------------------------- 3. OIRA review (reginfo.gov XML)
 def _pick(fields: Mapping[str, str], *needles: str) -> str:
+    if len(needles) == 1 and fields.get(needles[0]):   # exact tag first (e.g. RIN, not a tag that contains "RIN")
+        return fields[needles[0]]
     for key, value in fields.items():
         if all(n in key for n in needles) and value:
             return value
@@ -219,7 +227,7 @@ def oira_reviews(xml_text: str) -> list[dict[str, str]]:
     out = []
     for element in ET.fromstring(xml_text).iter():
         fields = {child.tag.upper(): _clean(child.text) for child in element}
-        rin = _pick(fields, "RIN")
+        rin = fields.get("RIN") or _pick(fields, "RIN")
         if not rin or len(fields) < 3:
             continue
         out.append({"rin": rin, "agency": _pick(fields, "AGENCY"), "title": _pick(fields, "TITLE")[:160],

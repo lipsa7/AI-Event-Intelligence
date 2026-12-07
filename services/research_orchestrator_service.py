@@ -18465,9 +18465,14 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
         try:
             from services import gap_probes
             if gap_probes.on():
+                try:   # v13.42.4: fresh models' guesses from the bare news, to rank obvious gaps last
+                    predicted = self._story_predictions(view)
+                except Exception:
+                    predicted = []
                 probed = gap_probes.run(view, rows + [r for r in records if isinstance(r, Mapping) and r not in rows],
                                         list(labels), lambda p: self._ask_briefing_model(p),
-                                        " ".join(list(labels) + [_clean(_as_mapping(r).get("text"))[:300] for r in rows[:12]]))
+                                        " ".join(list(labels) + [_clean(_as_mapping(r).get("text"))[:300] for r in rows[:12]]),
+                                        predicted=predicted)
                 view["gaps"], view["gaps_block"], view["gaps_receipt"] = probed["gaps"], probed["block"], probed["receipt"]
                 logger.info("gap_probes=%s", json.dumps({"developments": list(labels)[:2], "receipt": probed["receipt"]},
                                                         ensure_ascii=False))
@@ -18735,16 +18740,9 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                 # models write this from the bare news? Predictions are made once per story by the outside judges.
                 from services import predictability
                 if not problems and predictability.on() and outside_judge.available_simple():
-                    cache = self.__dict__.setdefault("_predictions_by_story", {})
-                    story_key = " | ".join(_clean(l) for l in list(view.get("labels") or [])[:2])
-                    if story_key not in cache:
-                        # v13.37.3: three different models where available (gpt-oss-20b, Qwen, gpt-oss-120b)
-                        pred_asks = [outside_judge.ask_simple] + (
-                            [outside_judge.ask_other_developer, outside_judge.ask]
-                            if outside_judge.provider() == "groq" else [])
-                        cache[story_key] = predictability.predictions(view, pred_asks)
-                    entry["predictions"] = list(cache[story_key])
-                    guess = predictability.check(_clean(item.get("insight") or item.get("text")), cache[story_key])
+                    predicted = self._story_predictions(view)   # v13.42.4: made once per story, shared with the gaps
+                    entry["predictions"] = list(predicted)
+                    guess = predictability.check(_clean(item.get("insight") or item.get("text")), predicted)
                     item_meta = dict(_as_mapping(item.get("metadata")))
                     item_meta["predictability"] = guess
                     item["metadata"] = item_meta
@@ -18892,6 +18890,21 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
         self.__dict__.setdefault("_run_kept_texts", []).extend(
             _clean(i.get("insight") or i.get("text")) for i in ranked[: self.VARIANT_KEEP])
         return [dict(k) for k in ranked[: self.VARIANT_KEEP]]
+
+    def _story_predictions(self, view: Mapping[str, Any]) -> list[str]:
+        """What fresh models say from the bare news, once per story (services/predictability.py). v13.42.4: shared
+        by the gap probes (an obvious gap is ranked last before anything is written) and the candidate check."""
+        from services import outside_judge, predictability
+        if not (predictability.on() and outside_judge.available_simple()):
+            return []
+        cache = self.__dict__.setdefault("_predictions_by_story", {})
+        story_key = " | ".join(_clean(l) for l in list(view.get("labels") or [])[:2])
+        if story_key not in cache:
+            # v13.37.3: three different models where available (gpt-oss-20b, Qwen, gpt-oss-120b)
+            pred_asks = [outside_judge.ask_simple] + (
+                [outside_judge.ask_other_developer, outside_judge.ask] if outside_judge.provider() == "groq" else [])
+            cache[story_key] = predictability.predictions(view, pred_asks)
+        return list(cache[story_key])
 
     def _forecast_asks(self) -> list[tuple[str, Any]]:
         """Every model that can forecast, each once: Gemini, the outside judge, the local/simple model and a

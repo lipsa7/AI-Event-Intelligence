@@ -265,7 +265,12 @@ def choose(view: Mapping[str, Any], story_text: str, n: int | None = None) -> li
     score["scope"] = 10
     # v13.41.2: precedents are OTHER cases of the same kind; the story's own timeline is not one (it exists for
     # almost every story, so the probe ran - and spent a call - with nothing to compare against)
-    has_precedent = bool(view.get("cases") or view.get("precedents") or view.get("parallel") or view.get("base_rates"))
+    # v13.42.3: only base rates that describe past cases count (published rates, coded cases, rule and review
+    # durations, Entity List history) - a price list, a power-plant pipeline or an agency timetable is not a precedent
+    history = [r for r in view.get("base_rates") or [] if isinstance(r, Mapping)
+               and any(f"-{k}-" in _clean(r.get("evidence_id")) for k in ("PUB", "CASES", "FRDUR", "OIRA", "ENTITYLIST"))
+               and "too few cases" not in _clean(r.get("text"))]
+    has_precedent = bool(view.get("cases") or view.get("precedents") or view.get("parallel") or history)
     score["precedent"] = 9 if has_precedent else -1
     score["third_party"] = max(score["third_party"], 1)
     ranked = sorted((s, -i, name) for i, (name, s) in enumerate(score.items()) if s > 0)
@@ -326,8 +331,11 @@ def rank_key(gap: Mapping[str, Any], ev_ids: Mapping[str, Mapping[str, str]]) ->
 
 
 def run(view: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], labels: Sequence[str],
-        ask: Callable[[str], Any], story_text: str = "") -> dict[str, Any]:
-    """{"gaps", "block", "receipt"} - never raises."""
+        ask: Callable[[str], Any], story_text: str = "", predicted: Sequence[str] = (),
+        service: Any = None) -> dict[str, Any]:
+    """{"gaps", "block", "receipt"} - never raises. v13.42.4: ``predicted`` - what fresh models say from the bare
+    news (services/predictability.py, made once per story) - marks a gap they already reach as obvious; obvious gaps
+    are ranked last and labelled, so the writer builds on the others."""
     ev = evidence(view, rows)
     ev_ids = {e["id"]: e for e in ev}
     consensus = consensus_lines(view)
@@ -374,8 +382,25 @@ def run(view: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], labels: Sequ
                     receipt["dropped"][p] = receipt["dropped"].get(p, 0) + 1
                 continue
             gaps.append(gap)
-    gaps.sort(key=lambda g: rank_key(g, ev_ids), reverse=True)
+    obvious = 0
+    for g in gaps:
+        g["obvious"] = False
+        if predicted:
+            try:
+                from services import predictability
+                guess = predictability.check(g["record_shows"] + " " + g["consequence"], predicted, service=service)
+                g["obvious"] = bool(guess.get("predictable"))
+                g["closeness_to_prediction"] = guess.get("max")
+            except Exception:
+                pass
+        obvious += g["obvious"]
+    receipt["obvious"] = obvious
+    receipt["predictions"] = len(predicted)
+    # non-obvious first, then the existing order (citable record, strong evidence, named party, dated test, figure)
+    gaps.sort(key=lambda g: (not g["obvious"],) + rank_key(g, ev_ids), reverse=True)
     gaps = gaps[:MAX_GAPS]
+    for n, g in enumerate(gaps, start=1):
+        g["label"] = f"G{n}"
     receipt["kept"] = len(gaps)
     receipt["by_probe"] = {g["probe"]: sum(1 for x in gaps if x["probe"] == g["probe"]) for g in gaps}
     return {"gaps": gaps, "block": block(gaps), "receipt": receipt}
@@ -386,14 +411,18 @@ def block(gaps: Sequence[Mapping[str, Any]]) -> str:
         return ""
     lines = []
     for g in gaps:
-        lines.append(f"- [{g['probe']}] consensus says: \"{g['consensus']}\" - but the record shows: {g['record_shows']} "
+        lines.append(f"- {g.get('label', '')} [{g['probe']}]"
+                     + (" [OBVIOUS - fresh models say this from the headline alone; do not build on it]"
+                        if g.get("obvious") else "")
+                     + f" consensus says: \"{g['consensus']}\" - but the record shows: {g['record_shows']} "
                      + (f"[cite {', '.join(g['cite_ids'])}]" if g.get("cite_ids") else "")
                      + (f" [past case: {', '.join(g['cases'])}]" if g.get("cases") else "")
                      + ("" if g.get("cite_ids") else " (no record to cite: use only together with a gap that has one)")
                      + f"; consequence: {g['consequence']}"
                      + (f" (for {g['named_party']})" if g.get("named_party") else "")
                      + (f"; settled by: {g['settled_by']}" if g.get("settled_by") else ""))
-    return ("GAPS FOUND - where the records, data or precedents depart from what everyone says (analysis, not evidence: "
+    return ("GAPS FOUND (G1 is the strongest) - where the records, data or precedents depart from what everyone says (analysis, not evidence: "
             "cite the record ids, and use the gap as the overlooked fact in variant_perception):\n" + "\n".join(lines)
             + "\nThe strongest insight is usually built on ONE of these gaps, told as: what everyone says, what the "
-              "record shows instead, what follows for whom, and the dated event that will settle it.")
+              "record shows instead, what follows for whom, and the uncertain outcome that an event 7 to 180 days "
+              "away will show (not merely that the event takes place).")

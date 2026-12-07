@@ -54,8 +54,25 @@ def per_story_new_calls() -> dict[str, tuple[int, int]]:
     }
     from services import gap_probes   # v13.41.1: one call per gap probe, up to 5 a story (v13.41)
     probes = gap_probes.max_probes() if gap_probes.on() else 0
-    return {kind: (extra[0] + 2 + lenses * repairs_typical + min(2, probes),
-                   extra[1] + clause_findings.MAX_CLAUSES + lenses * repairs_worst + probes) for kind, extra in rows.items()}
+    # v13.42.2 (review of 7 Dec): calls every explored story makes that were added after the logged runs and were
+    # missing here - all count on the shared ceiling (grounded searches call consume_call too):
+    #   the story-so-far timeline (one question + one status re-check), the law-firm and policy consensus searches
+    #   (v13.32.2), and the forecast cards: each kept candidate's forecast is asked forecast_card.samples() times
+    #   round-robin over Gemini and the Groq models (typically 3 or more models answer, so about a third of the
+    #   samples are Gemini; at worst only Gemini answers) plus one reader-action call, for VARIANT_KEEP candidates.
+    from services import forecast_card
+    from services.research_orchestrator_service import ResearchOrchestratorService as _S
+    timeline = 2 if os.getenv("EVENT_INTELLIGENCE_STORY_TIMELINE", "1").strip() not in {"0", "false", "no"} else 0
+    expert_angles = sum(1 for a, _ in _S.CONSENSUS_ANGLES if a in {"expert", "policy"})
+    cards_on = forecast_card.on()
+    n = forecast_card.samples()
+    cards_typical = _S.VARIANT_KEEP * (-(-n // 3) + 1) if cards_on else 0
+    cards_worst = _S.VARIANT_KEEP * (n + 1) if cards_on else 0
+    always_typical = timeline + expert_angles + cards_typical
+    always_worst = timeline + expert_angles + cards_worst
+    return {kind: (extra[0] + 2 + lenses * repairs_typical + min(2, probes) + always_typical,
+                   extra[1] + clause_findings.MAX_CLAUSES + lenses * repairs_worst + probes + always_worst)
+            for kind, extra in rows.items()}
 
 
 def past_runs() -> list[dict]:

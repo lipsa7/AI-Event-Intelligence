@@ -81,6 +81,10 @@ def snapshot(rows: Sequence[Mapping[str, Any]], today: str | None = None, folder
     names = sorted({_clean(r.get("name")) for r in rows if _clean(r.get("name"))})
     folder.mkdir(parents=True, exist_ok=True)
     previous = sorted(p for p in folder.glob("*.json") if p.stem < today)
+    if previous:   # v13.42.3: a truncated or failed download would log thousands of false "removals"
+        before_n = len(json.loads(previous[-1].read_text(encoding="utf-8")))
+        if before_n >= 100 and len(names) < 0.8 * before_n:   # the real list has thousands of names
+            return []
     (folder / f"{today}.json").write_text(json.dumps(names), encoding="utf-8")
     if not previous:
         return []
@@ -88,9 +92,9 @@ def snapshot(rows: Sequence[Mapping[str, Any]], today: str | None = None, folder
     return sorted(before - set(names))
 
 
-def removal_log(folder: Path = SNAPSHOTS) -> list[tuple[str, str]]:
-    """(date first missing, name) across all stored snapshots."""
-    files = sorted(folder.glob("*.json"))
+def removal_log(folder: Path = SNAPSHOTS, as_of: str = "") -> list[tuple[str, str]]:
+    """(date first missing, name) across stored snapshots (only those on or before as-of in blind runs)."""
+    files = sorted(p for p in folder.glob("*.json") if not as_of or p.stem <= as_of[:10])
     out = []
     for older, newer in zip(files, files[1:]):
         gone = set(json.loads(older.read_text(encoding="utf-8"))) - set(json.loads(newer.read_text(encoding="utf-8")))
@@ -108,7 +112,7 @@ def records(story_type: str, text: str, view: Mapping[str, Any] | None = None, a
         out.append(record("ENTITYLIST", history_text(rules),
                           {"url": "https://www.federalregister.gov/agencies/industry-and-security-bureau",
                            "title": "Federal Register - BIS Entity List rules"}))
-    log = removal_log()
+    log = removal_log(as_of=as_of)
     if log:
         out.append(record("ENTITYLIST", (f"Removals seen in the app's daily screening-list snapshots since {log[0][0]}: "
                                          f"{len(log)} names, e.g. " + "; ".join(f"{n} ({d})" for d, n in log[:5]) + "."),

@@ -208,8 +208,9 @@ def build(candidate: Mapping[str, Any], view: Mapping[str, Any], records: Sequen
     outside_text = _clean(_m(view.get("library_outside_view")).get("text"))
     # v13.42 (research report of 7 Dec): base rates printed as "n of N, median, range, source" on every card
     rates = [_clean(r.get("text")) for r in view.get("base_rates") or [] if isinstance(r, Mapping) and _clean(r.get("text"))]
-    if rates:
-        outside_text = (outside_text + " " + " ".join(rates[:3])).strip()
+    usable = [r for r in rates if "too few cases" not in r]   # v13.42.3: not a base rate, so not an outside view
+    if usable:
+        outside_text = (outside_text + " " + " ".join(usable[:3])).strip()
     result = ensemble(deal["question"], deal["deadline"], deal["resolution_criteria"], records, asks, n, outside_text)
     base, base_source = baseline(candidate, view)
     card = {
