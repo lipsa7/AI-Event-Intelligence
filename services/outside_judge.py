@@ -19,6 +19,7 @@ If Ollama is not running, the run falls back to Gemini and the log says "self-ju
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import logging
 import os
 from typing import Any, Callable
@@ -214,6 +215,43 @@ def _env_number(name: str, default: float) -> float:
         return default
 
 
+# v13.42.13 (bug check): Groq's free plan allows 200,000 tokens a day per model (console.groq.com/docs/rate-limits,
+# read 13 Dec 2026), and the code's own note puts that at about 25 full judgments. Nothing recorded how much of it
+# a run used, so a 12-story run could exhaust a judge part-way with no figure to plan from. Billable tokens are now
+# added up per model per UTC day in data/groq_usage.json, and shown by tools/fresh_run.py --estimate.
+GROQ_DAILY_TOKENS = 200_000
+USAGE_FILE = Path(__file__).resolve().parents[1] / "data" / "groq_usage.json"
+
+
+def _record_usage(name: str, tokens: int) -> None:
+    if tokens <= 0:
+        return
+    from datetime import datetime, timezone
+    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    _STATS["tokens:groq:" + name] = int(_STATS.get("tokens:groq:" + name, 0) or 0) + tokens
+    if os.getenv("PYTEST_CURRENT_TEST"):   # tests use fake replies: never write the real usage file
+        return
+    try:
+        data = json.loads(USAGE_FILE.read_text(encoding="utf-8")) if USAGE_FILE.exists() else {}
+        days = {d: v for d, v in data.items() if d >= day[:8] + "01" or d == day}   # keep this month only
+        days.setdefault(day, {})
+        days[day][name] = int(days[day].get(name, 0)) + tokens
+        USAGE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        USAGE_FILE.write_text(json.dumps(days, indent=1, sort_keys=True), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def usage_today() -> dict[str, int]:
+    """Billable Groq tokens used today (UTC) per model, from data/groq_usage.json."""
+    from datetime import datetime, timezone
+    try:
+        data = json.loads(USAGE_FILE.read_text(encoding="utf-8"))
+        return dict(data.get(datetime.now(timezone.utc).strftime("%Y-%m-%d")) or {})
+    except Exception:
+        return {}
+
+
 def _pace(name: str, estimate: int, sleep: Callable[[float], Any], now: Callable[[], float]) -> None:
     """Wait until this call fits in the model's tokens-per-minute limit (counted from the replies' usage)."""
     limit = _env_number("GROQ_JUDGE_TPM", 8000)
@@ -280,7 +318,9 @@ def _groq_ask(prompt: str, post: Callable[..., Any], sleep: Callable[[float], An
             usage.get("prompt_tokens_details"), dict) else None
         cached = int(cached) if isinstance(cached, (int, float)) else 0
         _STATS["cached_tokens:" + lane] = int(_STATS.get("cached_tokens:" + lane, 0) or 0) + cached
-        recent.append((now(), max(0, int(used) - cached) if isinstance(used, (int, float)) else estimate))
+        billable = max(0, int(used) - cached) if isinstance(used, (int, float)) else estimate
+        recent.append((now(), billable))
+        _record_usage(name, billable)
         text = _strip_thinking(str(((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""))
         if text:
             _ok(lane)

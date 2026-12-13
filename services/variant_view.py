@@ -568,6 +568,8 @@ _ROUTINE_CALL = re.compile(
     r"\b(motion to dismiss|motion to strike|move to (?:dismiss|strike)|seek to (?:dismiss|strike)|"
     r"demurrer|responsive pleading|file (?:an? )?(?:answer|response|appeal)|"
     r"respond to the (?:lawsuit|complaint|suit)|answer the (?:lawsuit|complaint)|notice of appeal|"
+    # v13.42.13: removing a state case to federal court is a routine defence step (OpenAI did it in Florida)
+    r"notice of removal|seek removal|remove (?:the (?:case|suit|lawsuit) )?to federal court|removal to federal court|"
     r"will (?:appeal|deny|contest|challenge) (?:the|this) (?:lawsuit|ruling|allegations|claims))\b", re.I)
 _FIGURE = re.compile(r"\$?\d[\d,]*(?:\.\d+)?(?:\s?(?:billion|million|trillion|bn|m|%|percent))?", re.I)
 # v13.29.2: a day of the month is part of a date, not a figure. On 22 Nov two Texas drafts were held back
@@ -603,7 +605,7 @@ _SCHEDULED = re.compile(r"\b(hearing|oral argument|conference|comment period|eff
 # matched the routine pattern ("motion to dismiss") and was marked routine_call since v13.28.3.
 _RULING_CALL = re.compile(
     r"\b(court|judge|panel|tribunal|justices?|magistrate)\b[^.?]*\b(grant|grants|granted|deny|denies|denied|rule|rules|"
-    r"ruling|sustain|sustains|overrule|overrules|decide|decides|dismiss|dismisses)\b"
+    r"ruling|sustain|sustains|overrule|overrules|decide|decides|remand|remands|(?<!to )dismiss|(?<!to )dismisses)\b"
     r"|\b(?:be|is|are|being|get|gets)\s+(?:granted|denied|sustained|overruled|dismissed|struck)\b", re.I)
 
 

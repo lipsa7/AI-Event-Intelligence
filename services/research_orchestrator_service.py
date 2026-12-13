@@ -18778,6 +18778,11 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                     item["metadata"] = item_meta
                     if guess.get("predictable"):
                         problems.append("model_predictable")
+                elif not problems and predictability.on():
+                    # v13.42.13: the judges are unavailable or out of daily tokens - say so on the idea
+                    item_meta = dict(_as_mapping(item.get("metadata")))
+                    item_meta.setdefault("checks_not_run", []).append("model_predictable")
+                    item["metadata"] = item_meta
             meta = dict(_as_mapping(item.get("metadata")))
             premortem_risk = False
             fresh: dict[str, Any] = {}
@@ -18818,6 +18823,10 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                             meta = dict(_as_mapping(item.get("metadata")))
                             meta["variant_novelty"] = fresh or meta.get("variant_novelty")
                 meta["variant_diagnosticity"] = diag
+                # v13.42.13 (bug check): when the free judges are unavailable or have hit Groq's daily token limit,
+                # the forecast check is skipped and the idea passes - visibly now, not silently.
+                if not _as_mapping(diag).get("checked", True):
+                    meta.setdefault("checks_not_run", []).append("forecast_diagnostic")
                 problems += forecast
             if not problems and judge is not None:
                 # v13.29: the pre-mortem looks failures up in evidence already in hand - a classification-style

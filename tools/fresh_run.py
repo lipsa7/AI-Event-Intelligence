@@ -45,13 +45,29 @@ OWN_STAGES = {"actor_moves": "EVENT_INTELLIGENCE_ACTOR_MOVES_MAX_CALLS",
               "judge": "EVENT_INTELLIGENCE_JUDGE_MAX_CALLS"}
 
 
+def grounded_per_story() -> int:
+    """v13.42.13: every call one story can make on the run's grounded-search helper, counted from the code's limits.
+    v13.42.10 counted only the 7 consensus searches + 2 timeline calls; the same helper also pays for a lawsuit's
+    filing search, up to filings.MAX_DOCUMENTS scanned-PDF reads, the page-reader fallback, and the legal background
+    (parallel cases, up to legal_context.MAX_STATUTES statutes, actors); typed stories make one past-cases call."""
+    from services import filings, legal_context
+    from services.research_orchestrator_service import ResearchOrchestratorService as _S
+    timeline = 2 if os.getenv("EVENT_INTELLIGENCE_STORY_TIMELINE", "1").strip() not in {"0", "false", "no"} else 0
+    lawsuit = 1 + filings.MAX_DOCUMENTS + 1 + (1 + legal_context.MAX_STATUTES + 1)
+    typed = 1
+    return len(_S.CONSENSUS_ANGLES) + timeline + max(lawsuit, typed)
+
+
 def per_story_new_calls() -> dict[str, tuple[int, int]]:
     """(typical, worst) Gemini calls ADDED per explored story since the past runs, from the code's own limits."""
-    from services import clause_findings, filings, primary_sources
+    from services import clause_findings, filings, legal_context, primary_sources
     lenses = 4
     repairs_typical, repairs_worst = 1, 4          # v13.40: second shorten try and second focused repair, per candidate
     rows = {
-        "lawsuit": (1 + filings.MAX_DOCUMENTS + 3, 1 + 2 * filings.MAX_DOCUMENTS + 3),   # search, extraction, scans, legal context
+        # search, extraction, scans, page-reader fallback, legal context (parallel cases, statutes, actors)
+        # v13.42.13: worst case was 2 short - the page-reader fallback and the second statute were not counted
+        "lawsuit": (1 + filings.MAX_DOCUMENTS + 3,
+                    1 + 2 * filings.MAX_DOCUMENTS + 1 + (1 + legal_context.MAX_STATUTES + 1)),
         "typed (regulation, merger, export, launch, earnings)": (primary_sources.MAX_DOCUMENTS + 1,
                                                                  primary_sources.MAX_DOCUMENTS + 1),   # + prior cases
         "other": (0, 0),
@@ -137,6 +153,13 @@ def estimate(stories: int) -> int:
     print(f"Suggested ceiling: --max-calls {ceiling}. Stages outside the ceiling get their own limits: "
           + ", ".join(f"{k} {v}" for k, v in own.items())
           + f". True maximum for the run: {ceiling + sum(own.values())} Gemini attempts.")
+    # v13.42.13: the free outside judges (Groq) have their own daily token allowance per model. When it runs out
+    # the meaning checks are skipped and the ideas carry "checks_not_run" - so show what is left today.
+    from services import outside_judge
+    used = outside_judge.usage_today()
+    print(f"\nFree judges (Groq, {outside_judge.GROQ_DAILY_TOKENS:,} tokens a day per model, counted here per UTC day): "
+          + (", ".join(f"{m} {n:,} used" for m, n in sorted(used.items())) if used else "nothing used today")
+          + ". After a run, data/groq_usage.json shows how many tokens it took.")
     return 0
 
 
@@ -151,7 +174,9 @@ def run(topic: str, max_calls: int, blind: bool, as_of: str) -> int:
     # and already in the estimate (OLD_STORY_CALLS and the timeline/expert-angle counts).
     from services.research_orchestrator_service import ResearchOrchestratorService as _S
     stories = int(os.environ.get("EVENT_INTELLIGENCE_INSIGHT_EXPLORATION") or CAPS["EVENT_INTELLIGENCE_INSIGHT_EXPLORATION"])
-    os.environ.setdefault("EVENT_INTELLIGENCE_CONSENSUS_SEARCHES", str(stories * (len(_S.CONSENSUS_ANGLES) + 2) + 10))
+    os.environ.setdefault("EVENT_INTELLIGENCE_WAYBACK_MAX", str(4 * stories))   # v13.42.13: per story
+    os.environ.setdefault("EVENT_INTELLIGENCE_JINA_MAX", str(3 * stories))
+    os.environ.setdefault("EVENT_INTELLIGENCE_CONSENSUS_SEARCHES", str(min(500, stories * grounded_per_story() + 10)))
     own = own_limits(past_runs())
     for stage, env in OWN_STAGES.items():
         os.environ.setdefault(env, str(own[stage]))

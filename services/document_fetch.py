@@ -47,9 +47,13 @@ MAX_BYTES = 25_000_000
 RETRIES = 3                      # report: "retry two or three times with exponential backoff"
 BACKOFF_SECONDS = 2.0
 MAX_RETRY_AFTER = 30.0
-WAYBACK_MAX = 20                 # lookups a run (availability + CDX + bytes count as one)
+# v13.42.13 (bug check): these were per-run figures set when a run explored 5 stories; with 12 stories and up to 3
+# filings plus primary documents each, the fallbacks ran out after about the 5th story. Sized per story by
+# tools/fresh_run.py and try_variants.py (4 archive lookups and 3 reader calls a story); the gaps below keep the
+# request rate the same whatever the total.
+WAYBACK_MAX = int(os.getenv("EVENT_INTELLIGENCE_WAYBACK_MAX", "") or 20)   # lookups a run
 WAYBACK_GAP = 2.0                # seconds between archive requests (~30 a minute)
-JINA_MAX = 15
+JINA_MAX = int(os.getenv("EVENT_INTELLIGENCE_JINA_MAX", "") or 15)
 JINA_GAP = 3.1                   # 20 requests a minute without a key
 RETRYABLE = {429, 500, 502, 503, 504}
 
@@ -64,6 +68,14 @@ class Blocked(Exception):
     def __init__(self, tried: list[dict[str, str]]):
         super().__init__("; ".join(f"{t['via']}:{t['reason']}" for t in tried))
         self.tried = tried
+
+
+def _limit(env: str, default: int) -> int:
+    """Read at use time: the run tools set these after this module may already be imported."""
+    try:
+        return int(os.getenv(env, "") or default)
+    except ValueError:
+        return default
 
 
 def reset() -> None:
@@ -182,7 +194,7 @@ def direct(url: str, referer: str = "", sleep: Callable[[float], None] = time.sl
 
 def _wayback_budget() -> bool:
     with _lock:
-        if _state["wayback"] >= WAYBACK_MAX:
+        if _state["wayback"] >= _limit("EVENT_INTELLIGENCE_WAYBACK_MAX", WAYBACK_MAX):
             return False
         _state["wayback"] += 1
         return True
@@ -243,7 +255,7 @@ def wayback(url: str, timestamp: str = "", sleep: Callable[[float], None] = time
 
 def jina(url: str, sleep: Callable[[float], None] = time.sleep) -> tuple[bytes, str, str]:
     with _lock:
-        if _state["jina"] >= JINA_MAX:
+        if _state["jina"] >= _limit("EVENT_INTELLIGENCE_JINA_MAX", JINA_MAX):
             raise RuntimeError("jina budget spent this run")
         _state["jina"] += 1
     _pause("jina", JINA_GAP)

@@ -72,7 +72,7 @@ def test_fresh_run_sizes_the_grounded_search_budget_to_the_stories(monkeypatch):
     import inspect
     from tools import fresh_run
     source = inspect.getsource(fresh_run.run)
-    assert "EVENT_INTELLIGENCE_CONSENSUS_SEARCHES" in source and "len(_S.CONSENSUS_ANGLES) + 2" in source
+    assert "EVENT_INTELLIGENCE_CONSENSUS_SEARCHES" in source and "grounded_per_story()" in source   # v13.42.13
     from services.research_orchestrator_service import ResearchOrchestratorService as S
     assert 12 * (len(S.CONSENSUS_ANGLES) + 2) + 10 > 60
 
