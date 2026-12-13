@@ -56,7 +56,7 @@ def test_instruction_lists_consensus_lenses_and_primary_records():
     text = variant_view.instruction(view, ["EVID-PRIMARY-ABC"])
     for part in ("CONSENSUS[1] (EVID-1, 2026-11-16): Readers expect a long court fight.", "DIFFERENT lens",
                  "constraints:", "value_chain:", "follow_the_money:", "structured_analogy:", "EVID-PRIMARY-ABC",
-                 "2 to 12 weeks", "at most 35 plain words", "analytical_lenses"):
+                 "days after TODAY", "at most 35 plain words", "analytical_lenses"):
         assert part in text
 
 

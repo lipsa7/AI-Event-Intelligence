@@ -126,7 +126,10 @@ def candidate_problems(candidate: Mapping[str, Any], records: Sequence[Any], tod
         out.append("cites_unknown_record")
     contract = candidate.get("forecast_contract") or meta.get("forecast_contract") or {}
     due = _date(contract.get("deadline")) if isinstance(contract, Mapping) else None
-    if due is not None and (due - (today or date.today())).days > max_days + 1:
+    if today is None:   # v13.42.9: the as-of date in a blind run
+        from services import blind_mode
+        today = blind_mode.now().date()
+    if due is not None and (due - today).days > max_days + 1:
         out.append("deadline_beyond_horizon")
     p = vp.get("forecast_probability") if isinstance(vp, Mapping) else None
     if p is not None:

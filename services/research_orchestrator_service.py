@@ -18686,7 +18686,19 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
             if outside_judge.available_simple():
                 decorative = variant_view.number_is_decorative(candidate, outside_judge.ask_simple)
                 result["number_decorative"] = decorative
-                if decorative:
+                # v13.42.9: the number test is for number-led insights. An insight anchored on a rule, a filing
+                # clause or a primary document (the 8-9 Florida expert point was a legal test, no number) is not
+                # dropped because its number is incidental - one small model's verdict - it is labelled instead.
+                vp_ = _as_mapping(candidate.get("variant_perception")) or _as_mapping(
+                    _as_mapping(candidate.get("metadata")).get("variant_perception"))
+                anchor_id = _clean(vp_.get("overlooked_evidence_id"))
+                anchor = next((r for r in records if isinstance(r, Mapping)
+                               and _clean(r.get("evidence_id")) == anchor_id), {})
+                rule_anchored = _clean(anchor.get("gap_type")) in {"rules", "primary_document"} or \
+                    anchor_id.startswith(("EVID-PROCEDURE", "EVID-FILING", "EVID-PRIMARY", "EVID-STATUTE"))
+                if decorative and rule_anchored:
+                    result["number_decorative_label_only"] = True
+                elif decorative:
                     problems.append("number_decorative")
             return problems, result
 

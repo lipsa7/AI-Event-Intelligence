@@ -63,6 +63,16 @@ def as_of() -> str:
     return match.group(1) if match else ""
 
 
+def now() -> "datetime":
+    """v13.42.9: the run's 'today' - the as-of date (noon UTC) in a blind run, else the real time. Every forecast
+    window check and the writer's TODAY use it: with the real date, every forecast a blind run wrote (dated from
+    its as-of date) was 'hundreds of days in the past' and no insight of a past-story test could pass."""
+    from datetime import datetime, timezone
+    if on() and as_of():
+        return datetime.fromisoformat(as_of() + "T12:00:00+00:00")
+    return datetime.now(timezone.utc)
+
+
 def _clean(value: Any) -> str:
     return " ".join(str(value or "").split())
 

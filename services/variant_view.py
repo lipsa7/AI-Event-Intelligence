@@ -203,7 +203,7 @@ def instruction(view: Mapping[str, Any], fact_ids: Sequence[str] = ()) -> str:
         "(\"CONSENSUS[2]: ...\") and why that consensus misses it; (2) rest on the CONSTRAINT or mechanism the lens "
         "reveals - preferences and statements of intent are not constraints; (3) carry at least one cited NUMBER or "
         "date in the insight text;" + facts + " (4) name the actor and the move it is forced into; (5) give a "
-        "forecast_contract - a yes/no question resolvable within 2 to 12 weeks of today from a named public source "
+        "forecast_contract - a yes/no question resolvable " + _window_text() + " from a named public source "
         "(a docket, a Federal Register date, a filing, an official statement), with its deadline and resolution rule; "
         "(6) put what you would see if the consensus is right instead in alternative_explanations; (7) put the lens "
         "name in analytical_lenses; (8) in what_to_watch give 2-3 signals, each naming the public source to watch "
@@ -495,8 +495,8 @@ def move_instruction(view: Mapping[str, Any], move: str, fact_ids: Sequence[str]
             + "\n\nGOAL: one insight a demanding editor of a paid analysis publication would run - something these "
               "records support but no source states." + facts
             + " FORECAST: a yes/no question with a date from the records' own calendar (a hearing, a comment "
-              "deadline, an effective date, a filing due date) or an outcome within a year, resolvable from a named "
-              "public source, that would come out differently if the rival explanation were true."
+              "deadline, an effective date, a filing due date) or an outcome, " + _window_text() + ", resolvable "
+              "from a named public source, that would come out differently if the rival explanation were true."
             + base_rate_line(view)
             + (VARIANT_PERCEPTION_RULES if listed else VARIANT_PERCEPTION_RULES_NO_CONSENSUS)
             + (" If you use a PAST CASE, put its case ID in variant_perception.case_id and how it differs in "
@@ -528,9 +528,19 @@ def _deadline(candidate: Mapping[str, Any]) -> datetime | None:
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
+def _window_text() -> str:
+    """v13.42.9: the writer was told 'an outcome within a year' (and never given the date) while the checks accept
+    7 to MAX_HORIZON_DAYS days from today - so many first drafts failed the window and needed a repair call."""
+    from services import blind_mode
+    return (f"due {MIN_HORIZON_DAYS} to {MAX_HORIZON_DAYS} days after TODAY ({blind_mode.now().strftime('%Y-%m-%d')}"
+            f"), not later")
+
+
 def structure_problems(candidate: Mapping[str, Any], today: datetime | None = None) -> list[str]:
     """Reasons a candidate is not a variant view a reader can check. Empty list: it passes."""
-    today = today or datetime.now(timezone.utc)
+    if today is None:
+        from services import blind_mode   # v13.42.9: the as-of date in a blind run
+        today = blind_mode.now()
     text = _clean(candidate.get("insight") or candidate.get("text") or candidate.get("conclusion"))
     problems: list[str] = []
     if not _NUMBER.search(text):
@@ -588,11 +598,20 @@ _SCHEDULED = re.compile(r"\b(hearing|oral argument|conference|comment period|eff
                         r"\b(take[s]? effect|go(?:es)? into effect)\b.*\b(as scheduled|on schedule|on its effective date)\b", re.I)
 
 
+# v13.42.9 (review of v13.42.8): FILING a motion is routine, a court RULING on it is not. "Will the court grant
+# OpenAI's motion to dismiss by March 2027?" is an uncertain, decision-relevant call - the kind experts make - but it
+# matched the routine pattern ("motion to dismiss") and was marked routine_call since v13.28.3.
+_RULING_CALL = re.compile(
+    r"\b(court|judge|panel|tribunal|justices?|magistrate)\b[^.?]*\b(grant|grants|granted|deny|denies|denied|rule|rules|"
+    r"ruling|sustain|sustains|overrule|overrules|decide|decides|dismiss|dismisses)\b"
+    r"|\b(?:be|is|are|being|get|gets)\s+(?:granted|denied|sustained|overruled|dismissed|struck)\b", re.I)
+
+
 def call_problems(candidate: Mapping[str, Any]) -> list[str]:
     contract = _mapping(candidate.get("forecast_contract")) or _mapping(
         _mapping(candidate.get("metadata")).get("forecast_contract"))
     question = _clean(contract.get("question"))
-    if _ROUTINE_CALL.search(question):
+    if _ROUTINE_CALL.search(question) and not _RULING_CALL.search(question):
         return ["routine_call"]
     return ["forecast_scheduled_event"] if _SCHEDULED.search(question) else []
 
@@ -835,7 +854,10 @@ MECHANICAL_PROBLEMS = ("thesis_", "call_horizon_", "routine_call", "forecast_sch
                        # also reported. The rule stays (the insight must rest on a record the consensus lacks), but
                        # with filings, procedure rules, base rates and computed facts now in every story, a second
                        # focused repair can usually re-anchor it instead of losing the idea.
-                       "overlooked_fact_used_by_consensus")
+                       "overlooked_fact_used_by_consensus",
+                       # v13.42.9: the stage contract's own deadline and citation checks were not repairable, so a
+                       # deadline 181+ days out was fixed by the variant repair but still killed by the contract
+                       "deadline_beyond_horizon", "cites_unknown_record", "probability_out_of_range")
 
 
 def only_mechanical(problems: Sequence[str]) -> bool:
@@ -1053,6 +1075,9 @@ NEEDS_TEXT = {
                               "the rival hypothesis and the load-bearing assumption"),
     "consensus_not_quoted": "copy into consensus_quote the exact words of the CONSENSUS line you depart from",
     "overlooked_fact_missing": "name in overlooked_evidence_id one evidence ID from the records that the consensus does not use",
+    "deadline_beyond_horizon": "move the forecast deadline to within the allowed window after TODAY",
+    "cites_unknown_record": "cite only evidence IDs that appear in the RECORDS list",
+    "probability_out_of_range": "give forecast_probability as a number between 0 and 1",
     "overlooked_fact_used_by_consensus": ("the overlooked fact must be one the consensus sources do NOT already use - "
                                           "keep the idea, and anchor it on a record the coverage lacks: a clause of "
                                           "the filing or rule, a PROCEDURE rule, a BASERATE line, a GAP or a computed "
@@ -1149,7 +1174,9 @@ def need_text(code: str) -> str:
 
 def repair_prompt(candidate: Mapping[str, Any], problems: Sequence[str], evidence_lines: Sequence[str],
                   overlap: str = "", today: datetime | None = None) -> str:
-    today = today or datetime.now(timezone.utc)
+    if today is None:
+        from services import blind_mode   # v13.42.9: the as-of date in a blind run
+        today = blind_mode.now()
     fixes = "\n".join(f"- {need_text(p)}" for p in problems)
     return ("Revise this insight so it meets every point below. Keep its facts and its point; use only facts "
             "stated in the records; do not add claims the records do not support.\nTODAY: " + today.strftime("%Y-%m-%d")

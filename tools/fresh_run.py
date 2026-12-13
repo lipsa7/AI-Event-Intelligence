@@ -144,6 +144,14 @@ def run(topic: str, max_calls: int, blind: bool, as_of: str) -> int:
     for key, value in CAPS.items():
         os.environ.setdefault(key, value)
     os.environ["EVENT_INTELLIGENCE_MAX_GEMINI_CALLS"] = str(max_calls)
+    # v13.42.10: the run's grounded-search budget (consensus searches + story timeline share one helper) was a fixed
+    # 60. Each explored story uses 7 consensus searches + up to 2 timeline calls = 9, so with 12 stories (108) the
+    # budget ran out at about the 7th story and the rest had no "already said" search at all - their ideas looked
+    # new because nothing published was found. Sized to the stories explored; the calls are on the shared ceiling
+    # and already in the estimate (OLD_STORY_CALLS and the timeline/expert-angle counts).
+    from services.research_orchestrator_service import ResearchOrchestratorService as _S
+    stories = int(os.environ.get("EVENT_INTELLIGENCE_INSIGHT_EXPLORATION") or CAPS["EVENT_INTELLIGENCE_INSIGHT_EXPLORATION"])
+    os.environ.setdefault("EVENT_INTELLIGENCE_CONSENSUS_SEARCHES", str(stories * (len(_S.CONSENSUS_ANGLES) + 2) + 10))
     own = own_limits(past_runs())
     for stage, env in OWN_STAGES.items():
         os.environ.setdefault(env, str(own[stage]))
