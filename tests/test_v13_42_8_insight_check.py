@@ -75,3 +75,13 @@ def test_fresh_run_sizes_the_grounded_search_budget_to_the_stories(monkeypatch):
     assert "EVENT_INTELLIGENCE_CONSENSUS_SEARCHES" in source and "len(_S.CONSENSUS_ANGLES) + 2" in source
     from services.research_orchestrator_service import ResearchOrchestratorService as S
     assert 12 * (len(S.CONSENSUS_ANGLES) + 2) + 10 > 60
+
+
+def test_filing_question_that_mentions_a_ruling_is_still_routine():
+    from services import variant_view
+
+    def problems(q):
+        return variant_view.call_problems({"forecast_contract": {"question": q}})
+    assert problems("Will OpenAI file a motion to dismiss before the court rules on the injunction?") == ["routine_call"]
+    assert problems("Will the court grant OpenAI's motion to dismiss by 2027-03-01?") == []
+    assert problems("Will the judge deny the motion to strike that OpenAI filed in January?") == []

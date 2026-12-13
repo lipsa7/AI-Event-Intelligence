@@ -24,7 +24,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-VERSION = "v13.42.10"
+VERSION = "v13.42.11"
 
 
 def main() -> int:
@@ -44,6 +44,8 @@ def main() -> int:
     # slot + tools/fresh_run.per_story_new_calls: filings, probes, consensus retry, forecast cards); 40 could stop
     # the second story part-way
     args.max_calls = args.max_calls or 70 * max(1, args.slots)   # v13.40.1: was 50 for any number of slots
+    # v13.42.11: the grounded-search budget (7 consensus searches + 2 timeline calls per story) must cover every slot
+    os.environ.setdefault("EVENT_INTELLIGENCE_CONSENSUS_SEARCHES", str(max(60, 9 * max(1, args.slots) + 10)))
     os.environ.setdefault("EVENT_INTELLIGENCE_VARIANT_VIEW", "1")
     try:   # v13.37.3 (review of fff55cb): without pypdf no filing is read, so legal stories cannot release
         import pypdf  # noqa: F401

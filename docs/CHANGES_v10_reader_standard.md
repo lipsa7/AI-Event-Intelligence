@@ -1799,3 +1799,10 @@ Bug check for anything that stops a valid insight passing:
 ## v13.42.10 (13 Dec 2026): every explored story gets its "already said" search
 
 Found while checking the cost of repeating searches. Each "already said" search (7 angles per story: analysis, official, filing, think tank, market, law firm, policy) is one Gemini call with Google grounding, on the shared ceiling. The run's grounded-search budget, shared with the story timeline (up to 2 calls), was a fixed 60 (`EVENT_INTELLIGENCE_CONSENSUS_SEARCHES`). Since v13.42.5 a fresh run explores 12 stories: 12 x 9 = 108 needed, so the budget ran out at about the 7th story and the later stories had no published analysis to compare against - their ideas could look new because nothing was found. `tools/fresh_run.py` now sets the budget to stories x 9 + 10 (118 for 12), unless set in `.env`. No change to the estimate: these calls were already counted. Test in `tests/test_v13_42_8_insight_check.py`. Full suite: no new failures.
+
+## v13.42.11 (13 Dec 2026): bug check of v13.42.8-v13.42.10
+
+- **A filing forecast could pass as a ruling forecast.** v13.42.9 stopped "Will the court grant the motion to dismiss?" being marked routine, but any question that also mentioned a court ruling escaped too: "Will OpenAI file a motion to dismiss before the court rules on the injunction?" forecasts the filing. A question whose own verb is file, move or seek, followed by a motion, answer or appeal, stays routine (`_FILING_ACT`).
+- **try_variants had the same search-budget gap as the fresh run.** With more than 5 slots, the fixed 60 grounded searches ran short. It now sets 9 per slot + 10 (at least 60).
+- Checked and sound: the writer's window text is built when each prompt is made (not frozen at import); the number-test label reads the story's own records; the consensus retry and the run-level search budget are read when the helper is created, after the fresh run sets them.
+- Tests: 1 more in `tests/test_v13_42_8_insight_check.py`. Full suite: no new failures.

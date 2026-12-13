@@ -607,11 +607,18 @@ _RULING_CALL = re.compile(
     r"|\b(?:be|is|are|being|get|gets)\s+(?:granted|denied|sustained|overruled|dismissed|struck)\b", re.I)
 
 
+# v13.42.11 (bug check): "Will OpenAI file a motion to dismiss before the court rules on the injunction?" names a
+# court ruling, so _RULING_CALL let it through - but what it forecasts is the filing. A question whose own verb is
+# filing or moving stays routine whatever else it mentions.
+_FILING_ACT = re.compile(r"\b(?:will|would)\s+[A-Z]?[\w.&' -]{0,60}?\b(?:file|files|move|moves|seek|seeks)\b[^.?]{0,40}"
+                         r"\b(?:motion|demurrer|answer|appeal|to dismiss|to strike)\b", re.I)
+
+
 def call_problems(candidate: Mapping[str, Any]) -> list[str]:
     contract = _mapping(candidate.get("forecast_contract")) or _mapping(
         _mapping(candidate.get("metadata")).get("forecast_contract"))
     question = _clean(contract.get("question"))
-    if _ROUTINE_CALL.search(question) and not _RULING_CALL.search(question):
+    if _ROUTINE_CALL.search(question) and (_FILING_ACT.search(question) or not _RULING_CALL.search(question)):
         return ["routine_call"]
     return ["forecast_scheduled_event"] if _SCHEDULED.search(question) else []
 
