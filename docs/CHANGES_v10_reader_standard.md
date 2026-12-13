@@ -1816,3 +1816,12 @@ Method this time: each run-level limit and shared helper was traced to every pla
 - **Ruling check too wide, routine check too narrow** (also in the other session's v13.42.12): "dismiss" in "motion to dismiss" counted as a court ruling, so "Will the court set a hearing on the motion to dismiss?" passed; removal to federal court was not routine. Fixed; a remand order is a ruling.
 - **Cost estimate:** a lawsuit's worst case was 2 calls short (page-reader fallback, second statute); now 56 added per story at most, 70 with the base story, which the try_variants default of 70 a story covers.
 - Tests: `tests/test_v13_42_13_limits.py` (6). Full suite: no new failures.
+
+## v13.42.14 (13 Dec 2026): fixes to v13.42.13 found by the other session's review
+
+- **Unchecked ideas could still pass without a label.** v13.42.13 labelled an idea `checks_not_run` only when the judge was reported unavailable. When the predictions came back empty while a judge still looked available (the other judges out of daily tokens, or calls failing before a judge is marked stopped), the check quietly did not run and the idea passed unlabelled. Now any unchecked result is labelled.
+- **The usage counter could stop for good.** A half-written `data/groq_usage.json` made every later read fail silently, and two judges answering together could overwrite each other's count. A damaged file now starts over, writes go through a lock, and the file is replaced whole (written to a temporary file, then swapped).
+- **Scheduling questions passed as forecasts.** "Will the court set a hearing on the injunction?" passed unless it also mentioned a motion to dismiss. Setting or scheduling a hearing, oral argument, trial or trial date, status or scheduling conference, or a briefing schedule is now routine.
+- **Labels now shown in the test output.** try_variants prints a LABELS line under each winner (`checks_not_run`, `inputs_not_read`) and the day's Groq token use at the end; before, the labels existed only in the stored metadata.
+- **`.gitignore`:** `data/groq_usage.json` (and its temporary file) excluded, with v13.38's `data/filings_cache/`.
+- Tests: 4 more in `tests/test_v13_42_13_limits.py` (10). Full suite: no new failures.

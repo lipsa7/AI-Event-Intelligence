@@ -61,3 +61,44 @@ def test_hearing_on_a_motion_and_removal_are_routine_rulings_are_not():
     assert p("Will the court grant OpenAI's motion to dismiss by 2027-03-01?") == []
     assert p("Will the federal court remand the case to state court by 2027-02-01?") == []
     assert p("Will the judge dismiss the case by 2027-04-01?") == []
+
+
+# ---------------------------------------------------------------- v13.42.14 (review of v13.42.13)
+def test_damaged_usage_file_starts_over_and_writes_whole(monkeypatch, tmp_path):
+    from services import outside_judge
+    f = tmp_path / "groq_usage.json"
+    f.write_text('{"2026-12-1', encoding="utf-8")   # half-written
+    monkeypatch.setattr(outside_judge, "USAGE_FILE", f)
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    outside_judge._record_usage("openai/gpt-oss-120b", 700)
+    assert outside_judge.usage_today() == {"openai/gpt-oss-120b": 700}
+    assert not (tmp_path / "groq_usage.tmp").exists()
+
+
+def test_usage_writes_are_serialised(monkeypatch, tmp_path):
+    import threading
+    from services import outside_judge
+    monkeypatch.setattr(outside_judge, "USAGE_FILE", tmp_path / "u.json")
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    threads = [threading.Thread(target=outside_judge._record_usage, args=("m", 10)) for _ in range(20)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert outside_judge.usage_today() == {"m": 200}
+
+
+def test_setting_a_hearing_or_trial_date_is_routine():
+    from services import variant_view
+
+    def p(q):
+        return variant_view.call_problems({"forecast_contract": {"question": q}})
+    assert p("Will the court set a hearing on the preliminary injunction by 2027-02-01?") == ["routine_call"]
+    assert p("Will the judge schedule oral argument by 2027-03-01?") == ["routine_call"]
+    assert p("Will the court grant the preliminary injunction by 2027-03-01?") == []
+
+
+def test_unchecked_prediction_is_labelled_even_when_a_judge_looks_available():
+    import inspect
+    from services import research_orchestrator_service as ros
+    assert 'elif not guess.get("checked"):' in inspect.getsource(ros)

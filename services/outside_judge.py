@@ -220,6 +220,8 @@ def _env_number(name: str, default: float) -> float:
 # a run used, so a 12-story run could exhaust a judge part-way with no figure to plan from. Billable tokens are now
 # added up per model per UTC day in data/groq_usage.json, and shown by tools/fresh_run.py --estimate.
 GROQ_DAILY_TOKENS = 200_000
+import threading as _threading
+_USAGE_LOCK = _threading.Lock()
 USAGE_FILE = Path(__file__).resolve().parents[1] / "data" / "groq_usage.json"
 
 
@@ -231,13 +233,25 @@ def _record_usage(name: str, tokens: int) -> None:
     _STATS["tokens:groq:" + name] = int(_STATS.get("tokens:groq:" + name, 0) or 0) + tokens
     if os.getenv("PYTEST_CURRENT_TEST"):   # tests use fake replies: never write the real usage file
         return
+    with _USAGE_LOCK:   # v13.42.14: judges answer from several threads - one read-modify-write at a time
+        try:
+            data = json.loads(USAGE_FILE.read_text(encoding="utf-8")) if USAGE_FILE.exists() else {}
+            if not isinstance(data, dict):
+                data = {}
+        except Exception:   # v13.42.14: a half-written file starts over instead of stopping the count for good
+            data = {}
+        _write_usage(data, day, name, tokens)
+
+
+def _write_usage(data: dict, day: str, name: str, tokens: int) -> None:
     try:
-        data = json.loads(USAGE_FILE.read_text(encoding="utf-8")) if USAGE_FILE.exists() else {}
-        days = {d: v for d, v in data.items() if d >= day[:8] + "01" or d == day}   # keep this month only
+        days = {d: v for d, v in data.items() if isinstance(v, dict) and (d >= day[:8] + "01" or d == day)}
         days.setdefault(day, {})
         days[day][name] = int(days[day].get(name, 0)) + tokens
         USAGE_FILE.parent.mkdir(parents=True, exist_ok=True)
-        USAGE_FILE.write_text(json.dumps(days, indent=1, sort_keys=True), encoding="utf-8")
+        tmp = USAGE_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(days, indent=1, sort_keys=True), encoding="utf-8")
+        os.replace(tmp, USAGE_FILE)   # whole-file swap: a crash never leaves a half-written file
     except Exception:
         pass
 

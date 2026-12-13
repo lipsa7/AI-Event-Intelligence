@@ -18778,6 +18778,11 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                     item["metadata"] = item_meta
                     if guess.get("predictable"):
                         problems.append("model_predictable")
+                    elif not guess.get("checked"):
+                        # v13.42.14: no predictions came back (judges out of daily tokens or failing) while a judge
+                        # still looked available - the check did not run, so say so on the idea
+                        item_meta.setdefault("checks_not_run", []).append("model_predictable")
+                        item["metadata"] = item_meta
                 elif not problems and predictability.on():
                     # v13.42.13: the judges are unavailable or out of daily tokens - say so on the idea
                     item_meta = dict(_as_mapping(item.get("metadata")))

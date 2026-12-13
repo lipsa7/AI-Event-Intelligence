@@ -569,6 +569,9 @@ _ROUTINE_CALL = re.compile(
     r"demurrer|responsive pleading|file (?:an? )?(?:answer|response|appeal)|"
     r"respond to the (?:lawsuit|complaint|suit)|answer the (?:lawsuit|complaint)|notice of appeal|"
     # v13.42.13: removing a state case to federal court is a routine defence step (OpenAI did it in Florida)
+    # v13.42.14: a court fixing a date is not an uncertain call
+    r"(?:set|sets|schedule|schedules)\s+(?:a\s+|an\s+|the\s+)?(?:new\s+)?(?:hearing|oral argument|trial date|trial|"
+    r"status conference|scheduling conference|briefing schedule)|"
     r"notice of removal|seek removal|remove (?:the (?:case|suit|lawsuit) )?to federal court|removal to federal court|"
     r"will (?:appeal|deny|contest|challenge) (?:the|this) (?:lawsuit|ruling|allegations|claims))\b", re.I)
 _FIGURE = re.compile(r"\$?\d[\d,]*(?:\.\d+)?(?:\s?(?:billion|million|trillion|bn|m|%|percent))?", re.I)

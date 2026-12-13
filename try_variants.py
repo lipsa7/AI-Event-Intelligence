@@ -24,7 +24,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-VERSION = "v13.42.13"
+VERSION = "v13.42.14"
 
 
 def main() -> int:
@@ -183,6 +183,10 @@ def main() -> int:
                 # v13.31.4: every field printed in full - judging truncated text led to guessed endings
                 # (the rival view of 23 Nov was cut at 600 characters and filled in by hand).
                 print(f"  WINNER ({len(text.split())} words):", text)
+                # v13.42.14: labels that say what this idea was NOT checked on or built without
+                if meta.get("checks_not_run") or meta.get("inputs_not_read"):
+                    print("    LABELS: checks not run", meta.get("checks_not_run") or [], "| inputs not read",
+                          meta.get("inputs_not_read") or [])
                 if item.get("analysis"):   # v13.32: the verified full write-up
                     print(f"    FULL ANALYSIS ({len(str(item['analysis']).split())} words, every sentence verified):")
                     print("      " + str(item["analysis"]).replace("\n\n", "\n      "))
@@ -252,6 +256,13 @@ def main() -> int:
     except Exception:
         pass
     print(f"\nGemini API attempts used by this test: {used} of at most {args.max_calls}")
+    try:   # v13.42.14: the free judges' daily allowance (Groq, 200,000 tokens a day per model)
+        from services import outside_judge
+        today = outside_judge.usage_today()
+        if today:
+            print("Groq tokens used today: " + ", ".join(f"{m} {n:,}" for m, n in sorted(today.items())))
+    except Exception:
+        pass
     return 0
 
 

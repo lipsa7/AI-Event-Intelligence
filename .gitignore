@@ -41,3 +41,10 @@ backup_before_*/
 *.db-wal
 
 data/logs/
+
+# v13.38: downloaded court filings (original bytes and hashes)
+data/filings_cache/
+
+# v13.42.14: free-judge token counts per day
+data/groq_usage.json
+data/groq_usage.tmp
