@@ -1013,6 +1013,9 @@ class ResearchOrchestratorService:
         self._challenge_search_cache = None
         self._challenge_grounded = None
         self._gap_search_cache = None
+        # v13.42.15 (call-limit audit): the story-slot helper (consensus, timeline, filings, legal context) kept its
+        # used count across runs on the same instance, so a second run started with the first run's budget spent
+        self.__dict__.pop("_consensus_search_helper", None)
         state: dict[str, Any] = {
             "run_id": run_id,
             "topic": topic,
@@ -18277,6 +18280,25 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                         ("expert", " law firm client alert legal analysis"),
                         ("policy", " analysis Lawfare Tech Policy Press IAPP Just Security"))
 
+    @classmethod
+    def grounded_per_story(cls) -> int:
+        """v13.42.13 (moved here v13.42.15): every call one story can make on the story-slot grounded helper,
+        counted from the code's limits - 7 consensus angles, 2 timeline calls, and the larger of a lawsuit's
+        filing search + scanned-PDF reads + page-reader fallback + legal background (parallel cases, statutes,
+        actors) or a typed story's one past-cases call."""
+        from services import filings, legal_context
+        timeline = 2 if os.getenv("EVENT_INTELLIGENCE_STORY_TIMELINE", "1").strip() not in {"0", "false", "no"} else 0
+        lawsuit = 1 + filings.MAX_DOCUMENTS + 1 + (1 + legal_context.MAX_STATUTES + 1)
+        return len(cls.CONSENSUS_ANGLES) + timeline + max(lawsuit, 1)
+
+    @classmethod
+    def default_consensus_searches(cls) -> int:
+        """v13.42.15 (call-limit audit): unset, the budget covers every explored story. The fixed 60 covered
+        3 lawsuit stories at 18 each, but an app or replay run explores 5 by default (90), so stories 4 and 5
+        had no "already said" search and their ideas looked new because nothing published was found."""
+        stories = _env_int("EVENT_INTELLIGENCE_INSIGHT_EXPLORATION", 5, 0, 15)
+        return min(500, max(60, stories * cls.grounded_per_story() + 10))
+
     def _grounded_helper(self) -> Any:
         """The run's Google-grounded search helper for story slots (consensus, story timeline), or False."""
         helper = self.__dict__.get("_consensus_search_helper")
@@ -18286,7 +18308,7 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
             if llm is not None and os.getenv("EVENT_INTELLIGENCE_GROUNDED_SEARCH", "1") != "0":
                 try:
                     from services.grounded_search import GeminiGroundedSearch
-                    limit = _env_int(self.CONSENSUS_SEARCHES_ENV, 60, 0, 500)
+                    limit = _env_int(self.CONSENSUS_SEARCHES_ENV, self.default_consensus_searches(), 0, 500)
                     candidate = GeminiGroundedSearch(llm, max_calls=limit)
                     helper = candidate if limit > 0 and candidate.available else False
                 except Exception as error:
@@ -18326,7 +18348,7 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
     def _analysis_search(self, labels: Sequence[str]) -> list[dict[str, Any]]:
         """v13.24 (stage A): published analysis about the story, found with Google grounding (free up to
         5,000 prompts a month). v13.30: five searches per story slot (CONSENSUS_ANGLES), at most
-        EVENT_INTELLIGENCE_CONSENSUS_SEARCHES (default 60) a run. v13.32.2: seven angles."""
+        EVENT_INTELLIGENCE_CONSENSUS_SEARCHES a run (unset: sized to the explored stories, v13.42.15). v13.32.2: seven angles."""
         helper = self._grounded_helper()
         if not helper:
             return []

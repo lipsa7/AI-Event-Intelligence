@@ -70,12 +70,28 @@ class Blocked(Exception):
         self.tried = tried
 
 
-def _limit(env: str, default: int) -> int:
-    """Read at use time: the run tools set these after this module may already be imported."""
+PER_STORY = {"EVENT_INTELLIGENCE_WAYBACK_MAX": 4, "EVENT_INTELLIGENCE_JINA_MAX": 3}   # v13.42.13 sizes
+
+
+def _stories() -> int:
     try:
-        return int(os.getenv(env, "") or default)
+        return max(0, int(os.getenv("EVENT_INTELLIGENCE_INSIGHT_EXPLORATION", "") or 5))
     except ValueError:
-        return default
+        return 5
+
+
+def _limit(env: str, default: int) -> int:
+    """Read at use time: the run tools set these after this module may already be imported.
+    v13.42.15 (call-limit audit): unset, the limit grows with the stories explored (4 Wayback lookups and 3 Jina
+    reads a story, as tools/fresh_run.py sets them) - a run started from the app or replay_run.py with
+    EVENT_INTELLIGENCE_INSIGHT_EXPLORATION raised in .env kept 20 and 15 and the later stories got none."""
+    try:
+        raw = os.getenv(env, "")
+        if raw:
+            return int(raw)
+    except ValueError:
+        pass
+    return max(default, PER_STORY.get(env, 0) * _stories())
 
 
 def reset() -> None:

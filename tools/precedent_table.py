@@ -10,7 +10,7 @@ consumer-protection cases, outcomes from NAAG and Marquette, dates from CourtLis
 clearinghouse (updates paused). Rows live in config/precedent_cases.csv; the approved case library is read too.
 fill-dates reads each row's docket_url (a CourtListener docket link) and fills filed_date and resolved_date from
 the docket's date_filed and date_terminated. It needs a free CourtListener account token in .env
-(COURTLISTENER_TOKEN); free accounts are limited to 5 requests a minute, 50 an hour and 125 a day (Free Law Project,
+(COURTLISTENER_API_TOKEN); free accounts are limited to 5 requests a minute, 50 an hour and 125 a day (Free Law Project,
 since 7 May 2026), so it waits 13 seconds between dockets and stops at 45.
 """
 from __future__ import annotations
@@ -73,9 +73,14 @@ def add(args: argparse.Namespace) -> int:
 
 
 def fill_dates() -> int:
-    token = os.getenv("COURTLISTENER_TOKEN", "").strip()
+    # v13.42.15 (bug check): the rest of the app reads COURTLISTENER_API_TOKEN (services/primary_data.py,
+    # tools/build_case_library.py); this tool read COURTLISTENER_TOKEN only, so with the token set it still stopped
+    # and it never loaded .env at all, so a token kept there (as its own message says) was not seen either
+    from services import project_env
+    project_env.load()
+    token = (os.getenv("COURTLISTENER_API_TOKEN", "") or os.getenv("COURTLISTENER_TOKEN", "")).strip()
     if not token:
-        print("Set COURTLISTENER_TOKEN in .env (a free CourtListener account token).")
+        print("Set COURTLISTENER_API_TOKEN in .env (a free CourtListener account token).")
         return 1
     import requests
     rows, done = _read(), 0

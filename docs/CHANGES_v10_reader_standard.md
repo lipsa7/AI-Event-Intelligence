@@ -1817,6 +1817,20 @@ Method this time: each run-level limit and shared helper was traced to every pla
 - **Cost estimate:** a lawsuit's worst case was 2 calls short (page-reader fallback, second statute); now 56 added per story at most, 70 with the base story, which the try_variants default of 70 a story covers.
 - Tests: `tests/test_v13_42_13_limits.py` (6). Full suite: no new failures.
 
+## v13.42.15 (14 Dec 2026): call-limit audit across the whole codebase
+
+Every limit was traced to every caller (shared Gemini ceiling, reserves, own-limit stages, the three grounded-search helpers, Exa, Wayback/Jina, CourtListener, Groq). Problems found:
+
+- **App and replay runs: the "already said" budget ran out at story 4.** The story-slot helper's budget was sized per story only inside `tools/fresh_run.py` and `try_variants.py`. A run from the dashboard or `replay_run.py` kept a fixed 60, while it explores 5 stories at up to 18 calls each (90). Unset, the budget is now explored stories x `grounded_per_story()` + 10 (never below 60); the count moved onto the orchestrator so all paths use one figure.
+- **The same helper was never reset between runs** on one orchestrator instance (the challenge and gap helpers were). It is now cleared at the start of every run.
+- **Wayback and Jina** stayed at 20 and 15 when exploration was raised in `.env` instead of through `fresh_run`; unset, they now grow with the stories (4 and 3 a story).
+- **`fresh_run --stories N` was ignored by the run** (estimate only); the run kept 12. It now sets the stories explored (up to the app's 15).
+- **`fresh_run` checked only the 480 floor.** `--max-calls 480` on a 12-story run (about 800 calls in the typical case) passed silently; it now warns when the ceiling is below the typical estimate.
+- **`fresh_run`'s closing hint said `--slots 8 --max-calls 200`** (25 calls a slot against try_variants' 70); slots 3 to 8 would be refused. It now leaves try_variants' own default.
+- **`tools/precedent_table.py` read `COURTLISTENER_TOKEN`** while the app reads `COURTLISTENER_API_TOKEN`, and never loaded `.env`; a token set in `.env` was never seen. It now loads `.env` and accepts both names.
+- Checked and right: every Gemini call (including grounded searches) passes `consume_call`; own-limit stages; CourtListener pacing (13 s, 45 a run against 5/min, 50/h, 125/day); try_variants 70 a slot against the 70 worst-case lawsuit slot.
+- Tests: `tests/test_v13_42_15_limit_audit.py` (7). Full suite: no new failures.
+
 ## v13.42.14 (13 Dec 2026): fixes to v13.42.13 found by the other session's review
 
 - **Unchecked ideas could still pass without a label.** v13.42.13 labelled an idea `checks_not_run` only when the judge was reported unavailable. When the predictions came back empty while a judge still looked available (the other judges out of daily tokens, or calls failing before a judge is marked stopped), the check quietly did not run and the idea passed unlabelled. Now any unchecked result is labelled.

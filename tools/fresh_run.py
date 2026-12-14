@@ -47,15 +47,9 @@ OWN_STAGES = {"actor_moves": "EVENT_INTELLIGENCE_ACTOR_MOVES_MAX_CALLS",
 
 def grounded_per_story() -> int:
     """v13.42.13: every call one story can make on the run's grounded-search helper, counted from the code's limits.
-    v13.42.10 counted only the 7 consensus searches + 2 timeline calls; the same helper also pays for a lawsuit's
-    filing search, up to filings.MAX_DOCUMENTS scanned-PDF reads, the page-reader fallback, and the legal background
-    (parallel cases, up to legal_context.MAX_STATUTES statutes, actors); typed stories make one past-cases call."""
-    from services import filings, legal_context
+    v13.42.15: the count lives on the orchestrator, so the app's own default budget uses the same figure."""
     from services.research_orchestrator_service import ResearchOrchestratorService as _S
-    timeline = 2 if os.getenv("EVENT_INTELLIGENCE_STORY_TIMELINE", "1").strip() not in {"0", "false", "no"} else 0
-    lawsuit = 1 + filings.MAX_DOCUMENTS + 1 + (1 + legal_context.MAX_STATUTES + 1)
-    typed = 1
-    return len(_S.CONSENSUS_ANGLES) + timeline + max(lawsuit, typed)
+    return _S.grounded_per_story()
 
 
 def per_story_new_calls() -> dict[str, tuple[int, int]]:
@@ -127,6 +121,17 @@ def own_limits(runs: list[dict]) -> dict[str, int]:
     return out
 
 
+def call_range(stories: int) -> tuple[int, int]:
+    """(low, high) Gemini attempts on the shared ceiling for a run exploring this many stories."""
+    runs = past_runs()
+    base = max((r["attempts"] - sum(r["by_path"].get(s, 0) for s in OWN_STAGES) for r in runs),
+               default=RECOMMENDED_DEEP_CALL_CAP)
+    rows = per_story_new_calls()
+    more = max(0, stories - PAST_EXPLORED) * OLD_STORY_CALLS
+    return (base + more + stories * max(t for t, _ in rows.values()),
+            base + more + stories * max(w for _, w in rows.values()))
+
+
 def estimate(stories: int) -> int:
     runs = past_runs()
     print("Past deep runs logged by the app (data/run_costs.jsonl):")
@@ -163,9 +168,11 @@ def estimate(stories: int) -> int:
     return 0
 
 
-def run(topic: str, max_calls: int, blind: bool, as_of: str) -> int:
+def run(topic: str, max_calls: int, blind: bool, as_of: str, stories: int = 0) -> int:
     for key, value in CAPS.items():
         os.environ.setdefault(key, value)
+    if stories:   # v13.42.15 (call-limit audit): --stories was used by the estimate only; the run kept 12
+        os.environ["EVENT_INTELLIGENCE_INSIGHT_EXPLORATION"] = str(min(15, stories))   # the app allows 15
     os.environ["EVENT_INTELLIGENCE_MAX_GEMINI_CALLS"] = str(max_calls)
     # v13.42.10: the run's grounded-search budget (consensus searches + story timeline share one helper) was a fixed
     # 60. Each explored story uses 7 consensus searches + up to 2 timeline calls = 9, so with 12 stories (108) the
@@ -186,6 +193,12 @@ def run(topic: str, max_calls: int, blind: bool, as_of: str) -> int:
     if max_calls < RECOMMENDED_DEEP_CALL_CAP:
         print(f"WARNING: --max-calls {max_calls} is below the {RECOMMENDED_DEEP_CALL_CAP} the app needs to hold calls "
               "for the briefing; the run will explore fewer stories.")
+    # v13.42.15 (call-limit audit): only the 480 floor was checked, so --max-calls 480 on a 12-story run (about
+    # 800 calls even in the typical case) passed without a word and the later stories were refused part-way
+    low, _ = call_range(stories)
+    if max_calls < low:
+        print(f"WARNING: --max-calls {max_calls} is below the {low} calls {stories} stories need even in the typical "
+              f"case (python tools/fresh_run.py \"{topic}\" --estimate); the later stories will be cut short.")
     os.environ.setdefault("EVENT_INTELLIGENCE_RECORD", "1")   # replayable for free afterwards
     if blind:
         os.environ["EVENT_INTELLIGENCE_BLIND"] = "1"
@@ -215,8 +228,10 @@ def run(topic: str, max_calls: int, blind: bool, as_of: str) -> int:
             print(line)
     except Exception:
         pass
-    print(f"\nNext: python try_variants.py {report.get('run_id')} --slots 8 --max-calls 200   (re-test generation on "
-          "these stories without new retrieval)")
+    # v13.42.15 (call-limit audit): the hint said --max-calls 200 for 8 slots - 25 a slot against try_variants'
+    # own 70 a slot (a lawsuit slot can use 70), so slots 3 to 8 were refused. try_variants' default is used now.
+    print(f"\nNext: python try_variants.py {report.get('run_id')} --slots 8   (re-test generation on these stories "
+          "without new retrieval; up to 70 Gemini calls a slot)")
     return 0
 
 
@@ -233,7 +248,8 @@ def main() -> int:
         if not args.max_calls and not args.estimate:
             print("No --max-calls given, so only the estimate is shown.\n")
         return estimate(args.stories)
-    return run(args.topic, args.max_calls, args.blind, args.as_of)
+    stories = args.stories if args.stories != int(CAPS["EVENT_INTELLIGENCE_INSIGHT_EXPLORATION"]) else 0
+    return run(args.topic, args.max_calls, args.blind, args.as_of, stories)
 
 
 if __name__ == "__main__":
