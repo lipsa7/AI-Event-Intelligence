@@ -181,6 +181,10 @@ def ensemble(question: str, deadline: str, criteria: str, records: Sequence[Mapp
         pooled.update(plain_average=round(statistics.fmean(a["probability"] for a in answers), 3),
                       spread=round(max(by_family.values()) - min(by_family.values()), 3), n=len(answers),
                       families={k: round(v, 3) for k, v in by_family.items()}, method="median_of_families")
+        # aggregate() saw one value, so its confidence was always "low": judged here from the families' spread
+        spread = pooled["spread"]
+        pooled["confidence"] = ("high" if spread <= 0.15 and len(by_family) >= 3 else
+                                "medium" if spread <= 0.30 else "low")
     else:
         pooled = dict(aggregate([a["probability"] for a in answers]), method="one_family")
     return dict(pooled, checked=True, answers=answers, failed=failed,

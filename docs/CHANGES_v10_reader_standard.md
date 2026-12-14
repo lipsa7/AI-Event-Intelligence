@@ -1817,6 +1817,14 @@ Method this time: each run-level limit and shared helper was traced to every pla
 - **Cost estimate:** a lawsuit's worst case was 2 calls short (page-reader fallback, second statute); now 56 added per story at most, 70 with the base story, which the try_variants default of 70 a story covers.
 - Tests: `tests/test_v13_42_13_limits.py` (6). Full suite: no new failures.
 
+## v13.44.1 (14 Dec 2026): bug check of v13.44
+
+- **Any OpenAI story got the lawsuits added to its evidence.** The related-case tracker matched on the defendant alone, so a launch or funding story about OpenAI received the attorney-general cases. It now runs only for legal stories, as does the law-status lookup.
+- **Status was asked as of the newest record's date.** On a rerun of a saved run that is weeks ago, so a later ruling would be missed. It is now asked as of today, or the as-of date in a blind run.
+- **Every forecast card from the median of model families said "low" confidence**, because the confidence was computed from the single median value. It is now judged from the spread between families.
+- **The vacated-ruling check fired on any mention of the SCOPE Act**, forcing ideas about provisions the ruling never touched to discuss the rehearing. It now fires only when the idea relies on the ruling (Fifth Circuit, CCIA v. Paxton, or Section 230 preemption of the Act).
+- Tests: 1 more in `tests/test_v13_44_inputs.py` (12). Full suite: no new failures.
+
 ## v13.44 (14 Dec 2026): facts the experts had, and learning from reviews
 
 The 14 Dec stage test scored 4 and 2 (best draft 5), below the 23 Nov run's best (6). Its ideas were textbook because the facts an expert would use never reached the writer. Built from the insight report of 14 Dec and the evidence on workarounds (Google AI Co-Scientist; Schoenegger et al. 2024; calibration with small labelled sets). Facts used to seed were checked against their sources on 14 Dec.

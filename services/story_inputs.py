@@ -155,11 +155,14 @@ def build(orch: Any, labels: Sequence[str], rows: Sequence[Any], analysis: Seque
         own_text = " ".join(list(labels) + [_clean(_as_mapping(r).get("text"))[:800] for r in rows
                                             if not own_ids or _clean(_as_mapping(r).get("evidence_id")) in own_ids][:20]
                             + [_clean(r.get("text"))[:4000] for r in view.get("filings") or []])
-        as_of = max((_clean(_as_mapping(r).get("published_at"))[:10] for r in rows
-                     if _clean(_as_mapping(r).get("published_at"))[:4].isdigit()), default="")
         from services import blind_mode as _blind
         cutoff = (_blind.as_of() or "")[:10] if _blind.on() else ""
-        if remedy_tracker.on():
+        # v13.44 bug check: status is asked as of TODAY (or the blind as-of date), not the newest record's date -
+        # a rerun of a saved run would otherwise ask how things stood weeks ago
+        as_of = cutoff or _blind.now().strftime("%Y-%m-%d")
+        # v13.44 bug check: only legal stories get related cases - any OpenAI story (a launch, a funding round)
+        # matched the defendant and got the lawsuits added to its evidence
+        if remedy_tracker.on() and variant_view.is_legal_story(view):
             remedy_rows = remedy_tracker.match(own_text)
             if cutoff:   # a blind run never sees a case filed, or a stage reported, after its as-of date
                 remedy_rows = [r if _clean(r.get("stage_as_of"))[:10] <= cutoff else
@@ -174,7 +177,7 @@ def build(orch: Any, labels: Sequence[str], rows: Sequence[Any], analysis: Seque
                 view["remedy_receipt"] = dict(receipt, rows=len(remedy_rows),
                                               same_remedy=sum(1 for r in remedy_rows if r.get("same_remedy")))
                 logger.info("remedy_tracker=%s", json.dumps(view["remedy_receipt"], ensure_ascii=False))
-        if authority_status.on():
+        if authority_status.on() and variant_view.is_legal_story(view):
             auths = [a for a in authority_status.mentioned(own_text)
                      if not cutoff or _clean(a.get("as_of"))[:10] <= cutoff]
             extra_records += authority_status.seed_records(auths)

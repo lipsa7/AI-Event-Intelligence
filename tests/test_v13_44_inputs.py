@@ -143,3 +143,13 @@ def test_best_earlier_draft_on_the_story_is_shown_to_beat():
     best = variant_view.best_earlier_draft("Texas attorney general OpenAI pre-release evaluator lawsuit", rows)
     assert best and best["score"] == "6"
     assert variant_view.best_earlier_draft("EU chip export rules", rows) is None
+
+
+def test_median_card_confidence_and_narrow_authority_problem():
+    answers = [{"model": "gemini", "probability": 0.40}, {"model": "openai/gpt-oss-120b", "probability": 0.45},
+               {"model": "other-developer", "probability": 0.42}]
+    asks = [(a["model"], (lambda p, v=a["probability"]: '{"probability": %s, "reason": "r"}' % v)) for a in answers]
+    card = forecast_card.ensemble("Will X?", "2027-03-01", "docket", [{"evidence_id": "E1", "text": "t"}], asks, n=3)
+    assert card["confidence"] == "high"                  # three families agree; was always "low"
+    auths = authority_status.mentioned("SCOPE Act count")
+    assert authority_status.problems("Texas also pleads a SCOPE Act count on parental tools.", auths) == []
