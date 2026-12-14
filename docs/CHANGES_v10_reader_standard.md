@@ -1817,6 +1817,13 @@ Method this time: each run-level limit and shared helper was traced to every pla
 - **Cost estimate:** a lawsuit's worst case was 2 calls short (page-reader fallback, second statute); now 56 added per story at most, 70 with the base story, which the try_variants default of 70 a story covers.
 - Tests: `tests/test_v13_42_13_limits.py` (6). Full suite: no new failures.
 
+## v13.43.1 (14 Dec 2026): fixable drafts were dropped
+
+The best Texas draft of the 14 Dec stage test was dropped for a deadline 364 days out, no forecast probability, quotes not found in the records and no primary authority. Three of those are fixable, but:
+- **A missing probability, a quote not in the records, and other missing parts (dated call, named actor, rival explanation, load-bearing assumption, legal chain, short mechanism chain) were not on the list of problems that get a second focused repair.** They are now. The repaired draft is checked again in full, so a quote no record contains still cannot pass.
+- **The second repair ran only when every remaining problem was fixable.** One other problem (here, no primary authority) blocked it, so the mechanical ones were never fixed and a weaker draft won. The fixable problems are now repaired when at most one other problem remains.
+- Tests: 1 more in `tests/test_v13_43_cost.py` (17). Full suite: no new failures.
+
 ## v13.43 (14 Dec 2026): same quality at lower cost, and fixes from the 14 Dec stage-test log
 
 From the 14 Dec stage test's log (2 stories): 46 Gemini calls. The 8 idea-writing calls on 3.1 Pro took about 88% of the cost (161,000 prompt tokens and 78,000 output and thinking tokens), and none of their prompt was served from cache although each story's 4 calls share their first 15,000-25,000 tokens.

@@ -274,3 +274,10 @@ def test_california_codes_are_read_without_a_state_prefix():
     cites = legal_context.statutes_cited(["violates Business and Professions Code section 17200 and Civil Code "
                                           "section 3479", "Tex. Bus. & Com. Code s. 17.47"])
     assert cites == ["Cal. Bus. & Prof. Code § 17200", "Cal. Civ. Code § 3479"]
+
+
+def test_missing_parts_and_untraced_quotes_get_the_second_repair():
+    from services import variant_view
+    assert variant_view.only_mechanical(["call_horizon_364_days", "no_forecast_probability",
+                                         "legal_quote_not_in_source", "deadline_beyond_horizon"])
+    assert not variant_view.only_mechanical(["forecast_not_uncertain"])        # a weak idea is not repaired twice

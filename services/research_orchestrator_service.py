@@ -18760,10 +18760,14 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                 repaired = self._variant_repair(item, problems, repair_lines)
                 if repaired is not None:
                     item, problems = repaired, rule_problems(repaired)
-            if variant_view.only_mechanical(problems):
+            mechanical = [p for p in problems if variant_view.only_mechanical([p])]
+            if mechanical and len(problems) - len(mechanical) <= 1:
                 # v13.40: what is left is mechanical (length, forecast window, a figure or date not as in the
                 # record) - one more focused repair on exactly those, instead of dropping the idea.
-                again = self._variant_repair(item, problems, repair_lines)
+                # v13.43.1 (14 Dec stage test): it ran only when EVERY problem was mechanical, so the best Texas
+                # draft (4 mechanical problems + no primary authority) never got it and lost to a weaker draft.
+                # Now the mechanical ones are fixed when at most one other problem remains.
+                again = self._variant_repair(item, mechanical, repair_lines)
                 if again is not None:
                     again_problems = rule_problems(again)
                     if len(again_problems) < len(problems):

@@ -873,7 +873,14 @@ MECHANICAL_PROBLEMS = ("thesis_", "call_horizon_", "routine_call", "forecast_sch
                        "overlooked_fact_used_by_consensus",
                        # v13.42.9: the stage contract's own deadline and citation checks were not repairable, so a
                        # deadline 181+ days out was fixed by the variant repair but still killed by the contract
-                       "deadline_beyond_horizon", "cites_unknown_record", "probability_out_of_range")
+                       "deadline_beyond_horizon", "cites_unknown_record", "probability_out_of_range",
+                       # v13.43.1 (14 Dec stage test: the best Texas draft was dropped with a missing probability and
+                       # quotes not found in the records after ONE repair): a missing part is added, and a quote is
+                       # replaced by the record's exact words, in the second focused repair. The repaired draft is
+                       # checked again in full, so a quote no record contains still cannot pass.
+                       "no_forecast_probability", "no_dated_call", "no_named_actor", "no_rival_hypothesis",
+                       "no_load_bearing_assumption", "no_prior_relation", "legal_chain_incomplete",
+                       "legal_quote_not_in_source", "mechanism_chain_too_short")
 
 
 def only_mechanical(problems: Sequence[str]) -> bool:
