@@ -171,8 +171,41 @@ def ensemble(question: str, deadline: str, criteria: str, records: Sequence[Mapp
             prove_wrong = _clean(data.get("would_prove_wrong"))[:300]
     if not answers:
         return {"checked": False, "reason": f"no model answered ({failed} failed)"}
-    return dict(aggregate([a["probability"] for a in answers]), checked=True, answers=answers, failed=failed,
+    by_family = family_values(answers)
+    if len(by_family) >= 2:
+        # v13.44 (insight report of 14 Dec, mechanism 6): samples of one model share its blind spots, so each model
+        # family is first combined, then the MEDIAN across families is taken (Schoenegger et al., Science Advances
+        # 2024: the median of 12 LLMs matched 925 human forecasters). Before, every sample counted alike, so the
+        # family asked most often decided the card.
+        pooled = aggregate([statistics.median(by_family.values())])
+        pooled.update(plain_average=round(statistics.fmean(a["probability"] for a in answers), 3),
+                      spread=round(max(by_family.values()) - min(by_family.values()), 3), n=len(answers),
+                      families={k: round(v, 3) for k, v in by_family.items()}, method="median_of_families")
+    else:
+        pooled = dict(aggregate([a["probability"] for a in answers]), method="one_family")
+    return dict(pooled, checked=True, answers=answers, failed=failed,
                 models=sorted({a["model"] for a in answers}), signposts=signposts, would_prove_wrong=prove_wrong)
+
+
+def family(model: str) -> str:
+    name = _clean(model).casefold()
+    if "gemini" in name or "gemma" in name:
+        return "google"
+    if "gpt" in name or name.startswith("openai"):
+        return "openai"
+    if "qwen" in name or "other" in name:
+        return "alibaba"
+    if "llama" in name:
+        return "meta"
+    return name or "unknown"
+
+
+def family_values(answers: Sequence[Mapping[str, Any]]) -> dict[str, float]:
+    """Each family's samples pooled on the log-odds scale (no extremizing) into one probability."""
+    groups: dict[str, list[float]] = {}
+    for a in answers:
+        groups.setdefault(family(a.get("model")), []).append(min(0.99, max(0.01, float(a["probability"]))))
+    return {k: 1 / (1 + math.exp(-statistics.fmean(_logit(p) for p in v))) for k, v in groups.items()}
 
 
 def market_references(analysis: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:

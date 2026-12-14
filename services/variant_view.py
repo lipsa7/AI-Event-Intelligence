@@ -32,6 +32,7 @@ So, per exploration slot:
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import os
 import re
 from datetime import datetime, timezone
@@ -433,6 +434,18 @@ def analyst_problems(candidate: Mapping[str, Any], view: Mapping[str, Any], reco
         elif rows and not (_in_records(_clean(chain.get("hook_quote")), rows)
                            and _in_records(_clean(chain.get("remedy_quote")), rows)):
             problems.append("legal_quote_not_in_source")
+        elif rows:
+            # v13.44 (insight report of 14 Dec, mechanism 4: the quote must carry the claim): the record a quote comes
+            # from has to be cited by a mechanism_chain link - a quote that sits beside the argument proves nothing
+            links = [step for step in vp.get("mechanism_chain") or [] if isinstance(step, Mapping)]
+            cited = {_clean(e) for step in links for e in step.get("evidence_ids") or []}
+            for key in ("hook_quote", "remedy_quote"):
+                words = _norm_words(_clean(chain.get(key)))
+                holders = {i for i, r in rows.items()
+                           if words and words in _norm_words(r.get("text") or r.get("claim") or r.get("source_excerpt"))}
+                if holders and not holders & cited:
+                    problems.append("quote_not_load_bearing")
+                    break
     try:
         probability = float(vp.get("forecast_probability"))
     except (TypeError, ValueError):
@@ -452,6 +465,68 @@ def _bag_words(name: str) -> list[str]:
 
 
 # ---------------------------------------------------------------- 2c. one analytic move per call (v13.31)
+def best_earlier_draft(story: str, rows: Sequence[Mapping[str, Any]], min_score: int = 5,
+                       min_similarity: float = 0.15) -> dict[str, Any] | None:
+    """v13.44: the highest-scored reviewed draft ("review: N/10" in v7_outcome) close enough to this story."""
+    import math
+    from collections import Counter
+    words = lambda t: Counter(w for w in re.findall(r"[a-z0-9]{4,}", _clean(t).casefold()))
+    target = words(story)
+    best = None
+    for row in rows:
+        m = re.match(r"review:\s*(\d+)/10", _clean(row.get("v7_outcome")))
+        if not m or int(m.group(1)) < min_score:
+            continue
+        cand = words(row.get("insight"))
+        dot = sum(v * cand.get(w, 0) for w, v in target.items())
+        norm = math.sqrt(sum(v * v for v in target.values())) * math.sqrt(sum(v * v for v in cand.values()))
+        sim = dot / norm if norm else 0.0
+        if sim >= min_similarity and (best is None or (int(m.group(1)), sim) > (best["n"], best["sim"])):
+            best = {"row": row, "n": int(m.group(1)), "score": m.group(1), "sim": sim}
+    return best
+
+
+def expert_examples(story: str, story_type: str = "", k: int = 2) -> list[dict[str, Any]]:
+    """v13.44: the k published expert insights scored 8+ closest to the story (same story type first)."""
+    import glob
+    from services import par_check
+    files = sorted(glob.glob(str(Path(__file__).resolve().parent.parent / "config" / "expert_ideas_*.json")))
+    ideas: list[dict[str, Any]] = []
+    for f in files:
+        try:
+            ideas += [i for i in json.loads(Path(f).read_text(encoding="utf-8")).get("ideas") or []
+                      if isinstance(i, dict) and int(i.get("score") or 0) >= 8 and _clean(i.get("insight"))]
+        except Exception:
+            continue
+    if not ideas:
+        return []
+    same = [i for i in ideas if _clean(i.get("story_type")) == _clean(story_type)] or ideas
+    rows = [{"insight": _clean(i.get("insight")), "my_rating": "good", "_i": n} for n, i in enumerate(same)]
+    picked = par_check.nearest_examples(story, rows, good=k, bad=0)
+    return [same[r["_i"]] for r in picked]
+
+
+SHARED_BLOCKS_MARK = "=== STORY EVIDENCE (the same for every move of this story) ==="
+# v13.44: which evidence blocks each move starts from (its focus pack); a move not listed starts from the filings
+FOCUS = {
+    "first_ruling": ("SAME REMEDY ASKED ELSEWHERE", "PROCEDURE AND DOCTRINE", "STORY SO FAR"),
+    "structured_analogy": ("PAST CASES", "PRIOR CASES", "BASE RATES", "SAME REMEDY ASKED ELSEWHERE"),
+    "parallel_divergence": ("PARALLEL CASES", "SAME REMEDY ASKED ELSEWHERE"),
+    "mechanism_explainer": ("STATUTE", "STANDING OF THE LAW AND RULINGS", "FROM THE FILINGS"),
+    "constraints": ("PROCEDURE AND DOCTRINE", "STANDING OF THE LAW AND RULINGS"),
+    "clause_consequence": ("FROM THE FILINGS", "WORKED FINDINGS"),
+    "gap_build": ("GAPS FOUND",), "gap_build_2": ("GAPS FOUND",),
+    "change_vs_prior": ("EARLIER THESES", "STORY SO FAR"),
+    "sizing": ("FACT TABLE", "BASE RATES"), "follow_the_money": ("FACT TABLE",),
+}
+
+
+def focus_line(move: str, view: Mapping[str, Any] | None = None) -> str:
+    names = FOCUS.get(move.split(":", 1)[0].replace("_contrarian", ""), ("FROM THE FILINGS", "FROM THE PRIMARY DOCUMENTS"))
+    return ("\nFOCUS: build this move from the evidence blocks headed " + ", ".join(names)
+            + " below (other blocks are background); a move that only restates the headline is not wanted.")
+
+
 def move_instruction(view: Mapping[str, Any], move: str, fact_ids: Sequence[str] = ()) -> str:
     """The prompt for ONE analytic move (services/analytic_moves.py). States the purpose and the output, not the
     gate thresholds - code enforces those (both reports: rules shown to the generator get gamed)."""
@@ -466,13 +541,48 @@ def move_instruction(view: Mapping[str, Any], move: str, fact_ids: Sequence[str]
         # most similar to this story - instead of more instructions.
         from services import par_check
         story = " ".join([str((view or {}).get("labels") or "")] + [str(c.get("claim")) for c in claims])
-        good = par_check.nearest_examples(story, par_check.load_labels(), good=2, bad=0)
+        # v13.44 (owner, 14 Dec: "is each insight rated so the model knows what is good?"): the rated review set
+        # (data/insight_review_90.csv: the owner's ratings, plus the reviewer's in its own column) now gives the writer one
+        # REJECTED example with its reason beside the approved ones (contrast, not only imitation), and the
+        # published expert insights scored 8+ (config/expert_ideas_*.json) show the bar itself.
+        rated = par_check.nearest_examples(story, par_check.load_labels(include_reviewer=True), good=2, bad=1)
+        good = [r for r in rated if par_check.is_pass_label(r.get("my_rating", ""))]
+        bad = [r for r in rated if not par_check.is_pass_label(r.get("my_rating", ""))
+               and _clean(r.get("my_rating")).casefold() != "draft"]
+        parts = []
         if good:
-            examples = "INSIGHTS THE OWNER APPROVED (the standard to meet; do not copy their facts):\n" + "\n".join(
-                "- " + _clean(r.get("insight"))[:400] for r in good)
+            parts.append("INSIGHTS THE OWNER APPROVED (the standard to meet; do not copy their facts):\n" + "\n".join(
+                "- " + _clean(r.get("insight"))[:400] for r in good))
+        if bad:
+            parts.append("AN INSIGHT REJECTED IN REVIEW (do not write like this):\n" + "\n".join(
+                f"- {_clean(r.get('insight'))[:300]} -> REJECTED: {_clean(r.get('my_rating'))}"
+                + (f" ({_clean(r.get('v7_outcome'))[:160]})" if _clean(r.get("v7_outcome")).startswith("review:") else "")
+                for r in bad))
+        # v13.44 (owner, 14 Dec: the 23 Nov run had a 6/10 idea, the 14 Dec rerun showed 4-5): the best draft an
+        # earlier run wrote on THIS story, with its review, so the writer starts from it instead of from nothing
+        earlier = best_earlier_draft(story, par_check.load_labels(include_reviewer=True))
+        if earlier:
+            parts.append("BEST EARLIER DRAFT ON THIS STORY (" + earlier["score"] + "/10 in review; write a STRONGER one "
+                         "- keep what works, fix what the review says, do not repeat it):\n- "
+                         + _clean(earlier["row"].get("insight"))[:600] + "\n  REVIEW: "
+                         + _clean(earlier["row"].get("v7_outcome"))[8:400])
+        experts = expert_examples(story, (view or {}).get("story_type") or "")
+        if experts:
+            parts.append("PUBLISHED EXPERT INSIGHTS RATED 8 OR MORE (the bar; copy the kind of move, never the facts):\n"
+                         + "\n".join(f"- {e['insight']} ({e.get('outlet')}, rated {e.get('score')})" for e in experts))
+        examples = "\n\n".join(parts)
     except Exception:
         examples = ""
-    blocks = [analytic_moves.instruction(move), examples,
+    # v13.44 (insight report of 14 Dec, mechanism 7; and cost): the evidence blocks below are the same for every move
+    # of a story, so they go after SHARED_BLOCKS_MARK - the writer moves them into the cached shared start of the
+    # prompt (agents/strategic_inference_agent._lens_syntheses), and only the move's own part follows its TASK. Each
+    # move is told which blocks to START from (its focus pack), so the four calls reason from different evidence.
+    head = analytic_moves.instruction(move) + focus_line(move, view)
+    angle = random_constraint(move + "|" + _clean((view or {}).get("labels"))) if (random_constraint("x")
+                                                                                   and analyst_checks_on()) else ""
+    if angle:
+        head += "\n" + angle
+    blocks = [examples,
               ("WHAT INFORMED READERS ALREADY BELIEVE (do not restate it):\n" + listed) if listed else "",
               analytic_moves.cases_block((view or {}).get("cases") or []),
               analytic_moves.earlier_block((view or {}).get("earlier_theses") or []),
@@ -488,10 +598,12 @@ def move_instruction(view: Mapping[str, Any], move: str, fact_ids: Sequence[str]
               _clean_block((view or {}).get("statute_block")),     # v13.34: what the statutes say
               _clean_block((view or {}).get("parallel_block")),    # v13.34: parallel cases side by side
               _clean_block((view or {}).get("actor_block")),       # v13.34: who is acting and why
+              _clean_block((view or {}).get("remedy_block")),       # v13.44: same remedy asked elsewhere
+              _clean_block((view or {}).get("authority_block")),    # v13.44: standing of the law and rulings
               _clean_block((view or {}).get("unverified_block")),  # v13.37.3: unopened pages, context only
               _clean_block((view or {}).get("timeline_block")),   # v13.32.2: story so far
               _clean_block((view or {}).get("fact_table_block"))]
-    return ("\n\n".join(b for b in blocks if b)
+    return (head + "\n\n" + SHARED_BLOCKS_MARK + "\n" + "\n\n".join(b for b in blocks if b)
             + "\n\nGOAL: one insight a demanding editor of a paid analysis publication would run - something these "
               "records support but no source states." + facts
             + " FORECAST: a yes/no question with a date from the records' own calendar (a hearing, a comment "
@@ -505,8 +617,7 @@ def move_instruction(view: Mapping[str, Any], move: str, fact_ids: Sequence[str]
                if (view or {}).get("cases") else "")
             + ((ANALOGY_RULES if len((view or {}).get("cases") or []) >= 2 else "")
                + (LEGAL_RULES if is_legal_story(view) else "") + FORECAST_RULES
-               + ("\n" + random_constraint(move + "|" + _clean((view or {}).get("labels"))) if random_constraint("x") else "")
-               if analyst_checks_on() else "")
+               if analyst_checks_on() else "")   # v13.44: the move's random angle is in its own part (head)
             + (" Put extends / corrects / contradicts and the earlier thesis in variant_perception.prior_relation."
                if (view or {}).get("earlier_theses") else ""))
 
@@ -630,6 +741,16 @@ def call_problems(candidate: Mapping[str, Any]) -> list[str]:
     if _ROUTINE_CALL.search(question) and (_FILING_ACT.search(question) or not _RULING_CALL.search(question)):
         return ["routine_call"]
     return ["forecast_scheduled_event"] if _SCHEDULED.search(question) else []
+
+
+def resolution_problems(candidate: Mapping[str, Any]) -> list[str]:
+    """v13.44 (insight report of 14 Dec, mechanisms 6 and 8): a forecast nobody can settle is not a forecast."""
+    if os.getenv("EVENT_INTELLIGENCE_RESOLUTION_CHECK", "1").strip().casefold() in {"0", "false", "no"}:
+        return []
+    contract = _mapping(candidate.get("forecast_contract")) or _mapping(
+        _mapping(candidate.get("metadata")).get("forecast_contract"))
+    return ["no_resolution_source"] if _clean(contract.get("question")) and not _clean(
+        contract.get("resolution_criteria")) else []
 
 
 def number_problems(candidate: Mapping[str, Any], records: Sequence[Any]) -> list[str]:
@@ -880,7 +1001,8 @@ MECHANICAL_PROBLEMS = ("thesis_", "call_horizon_", "routine_call", "forecast_sch
                        # checked again in full, so a quote no record contains still cannot pass.
                        "no_forecast_probability", "no_dated_call", "no_named_actor", "no_rival_hypothesis",
                        "no_load_bearing_assumption", "no_prior_relation", "legal_chain_incomplete",
-                       "legal_quote_not_in_source", "mechanism_chain_too_short")
+                       "legal_quote_not_in_source", "mechanism_chain_too_short",
+                       "authority_status_not_stated", "quote_not_load_bearing", "no_resolution_source")   # v13.44
 
 
 def only_mechanical(problems: Sequence[str]) -> bool:
@@ -1157,6 +1279,19 @@ NEEDS_TEXT = {
     "legal_chain_incomplete": ("fill variant_perception.legal_chain: the statute or theory (hook), the remedy asked for, "
                                "and the contested step a court must accept to get from one to the other"),
     "legal_quote_not_in_source": "copy hook_quote and remedy_quote exactly from records that name the statute and the remedy",
+    # v13.44 (Google Co-Scientist's evolution step: refine and combine the top-ranked ideas): not a fault, a brief
+    "evolve": ("make this insight sharper and more specific without changing what it claims to be true: anchor it on "
+               "the strongest record it does not yet use (a RELATED CASE, an AUTHORITY STATUS line, a clause of the "
+               "filing, a base rate), take over the runner-up's best-supported element if it strengthens the same "
+               "point (given below), and keep every check it already meets - thesis first, a dated forecast in the "
+               "window, cited records only"),
+    "quote_not_load_bearing": ("cite, in a mechanism_chain link, the record each legal-chain quote comes from - the "
+                               "quote must carry a step of the argument, not sit beside it"),
+    "no_resolution_source": ("give forecast_contract.resolution_criteria: the public source that settles it (a docket, "
+                             "an order, an official release) and the rule for YES"),
+    "authority_status_not_stated": ("a law or ruling the insight relies on is not settled (see STANDING OF THE LAW AND "
+                                    "RULINGS): say its current status (for example vacated, enjoined, rehearing "
+                                    "pending) and what the insight depends on if it changes"),
     "no_forecast_probability": ("give variant_perception.forecast_probability between 0 and 1, starting from the outside "
                                 "view and moved only for a stated difference"),
     "no_prior_relation": "say in variant_perception.prior_relation whether this extends, corrects or contradicts the earlier thesis",
@@ -1171,6 +1306,8 @@ def need_text(code: str) -> str:
     if code in NEEDS_TEXT:
         return NEEDS_TEXT[code]
     head = code.split(":", 1)[0]
+    if head == "authority_status_not_stated":   # v13.44
+        return NEEDS_TEXT[head] + " - " + code.split(":", 1)[1]
     if head in {"date_not_in_primary", "section_not_in_primary", "eccn_not_in_rule", "number_not_in_filing",
                 "percent_not_in_filing", "number_not_in_primary", "entity_not_on_list", "price_not_in_snapshot",
                 "benchmark_not_in_primary", "snapshot_missing", "arithmetic_wrong"} and ":" in code:   # v13.39

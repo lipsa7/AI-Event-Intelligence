@@ -18307,6 +18307,9 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
         from services import filings, legal_context
         timeline = 2 if os.getenv("EVENT_INTELLIGENCE_STORY_TIMELINE", "1").strip() not in {"0", "false", "no"} else 0
         lawsuit = 1 + filings.MAX_DOCUMENTS + 1 + (1 + legal_context.MAX_STATUTES + 1)
+        # v13.44: + the same-remedy status lookups and the authority-status lookups (both on this helper)
+        from services import authority_status, remedy_tracker
+        lawsuit += remedy_tracker.MAX_STATUS_LOOKUPS + authority_status.MAX_LOOKUPS
         return len(cls.CONSENSUS_ANGLES) + timeline + max(lawsuit, 1)
 
     @classmethod
@@ -18576,6 +18579,43 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
         from services import variant_view
         return variant_view.instruction(view, view.get("fact_ids") or [])
 
+    def _evolve_winner(self, best: dict[str, Any], runner_up: Mapping[str, Any] | None, view: Mapping[str, Any],
+                       rule_problems: Callable[[Mapping[str, Any]], list[str]], repair_lines: Sequence[str],
+                       lines: Sequence[str], judge: Callable[[str], Any], entry: dict[str, Any]) -> dict[str, Any]:
+        """v13.44 (Google AI Co-Scientist: an evolution agent "refines, combines, and builds upon the top-ranked
+        hypotheses in the tournament"): one rewrite of the story's winner, anchored on a record it does not use and
+        able to take the runner-up's best element. Kept only if it passes every rule check, is not contradicted by
+        its sources, and the outside judge prefers it to the original in both orders; otherwise the original
+        stays. Two or three calls a story (one Gemini, one or two outside-judge)."""
+        from services import outside_judge, variant_view
+        receipt: dict[str, Any] = {"tried": True}
+        entry["evolve"] = receipt
+        overlap = ("RUNNER-UP (take its best-supported element only if it strengthens the same point): "
+                   + _clean((runner_up or {}).get("insight") or (runner_up or {}).get("text"))[:900]) if runner_up else ""
+        evolved = self._variant_repair(best, ["evolve"], repair_lines, overlap=overlap)
+        if evolved is None:
+            receipt["result"] = "no rewrite"
+            return best
+        problems = rule_problems(evolved)
+        if problems:
+            receipt["result"] = "failed checks: " + ", ".join(problems[:4])
+            return best
+        if outside_judge.available_simple():
+            check = variant_view.contradiction(evolved, lines, ask=outside_judge.ask_simple)
+            if check.get("contradicted"):
+                receipt["result"] = "contradicted by a source"
+                return best
+        ranked = variant_view.tournament([best, evolved], view, ask=judge)
+        if ranked and ranked[0] is evolved:
+            meta = dict(_as_mapping(evolved.get("metadata")))
+            meta["evolved_from"] = _clean(best.get("insight") or best.get("text"))[:900]
+            meta["evolve_rechecked"] = ["rule checks", "contradiction", "pairwise judge"]   # forecast card runs after
+            evolved["metadata"] = meta
+            receipt["result"] = "kept: the judge preferred the evolved version"
+            return evolved
+        receipt["result"] = "original kept: the judge preferred it"
+        return best
+
     def _variant_repair(self, item: dict[str, Any], problems: list[str], lines: Sequence[str],
                         overlap: str = "") -> dict[str, Any] | None:
         """v13.25c: one targeted rewrite by the generator (Gemini) with exactly what the candidate misses."""
@@ -18687,7 +18727,8 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
             # v13.28.3: + a routine-step forecast and a figure taken from another story's record.
             # v13.29: + the variant perception checked by code (research report of 22 Nov, P1 and P4).
             return (variant_view.structure_problems(candidate) + variant_view.plain_language_problems(candidate)
-                    + variant_view.call_problems(candidate) + variant_view.number_problems(candidate, records)
+                    + variant_view.call_problems(candidate) + variant_view.resolution_problems(candidate)
+                    + variant_view.number_problems(candidate, records)
                     + (variant_view.perception_problems(candidate, view, records) if perception_on else [])
                     # v13.32: analogy table, legal chain, forecast probability, prior relation (report of 23 Nov)
                     + (variant_view.analyst_problems(candidate, view, records) if perception_on else [])
@@ -18698,7 +18739,17 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                     # cited primary documents - research report of 7 Dec, A4-E4)
                     + (type_checks.problems(candidate, records, story_type) if perception_on else [])
                     + stage_contracts.candidate_problems(candidate, records,
-                                                         max_days=variant_view.MAX_HORIZON_DAYS))
+                                                         max_days=variant_view.MAX_HORIZON_DAYS)
+                    # v13.44: leaning on a law or ruling that is not settled without saying so (repairable)
+                    + _authority_problems(candidate))
+
+        def _authority_problems(candidate: Mapping[str, Any]) -> list[str]:
+            try:
+                from services import authority_status
+                return authority_status.problems(_clean(candidate.get("insight") or candidate.get("text")),
+                                                 view.get("authorities") or [])
+            except Exception:
+                return []
 
         # v13.37: a story whose inputs silently came back empty cannot release (stage_contracts.story_problems)
         story_degraded = stage_contracts.story_problems(view, legal_story)
@@ -18938,6 +18989,9 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
         entry["variant_downgraded"] = len(downgraded)
         if len(kept) > 1 and judge is not None:
             kept = variant_view.tournament(kept, view, ask=judge)
+        if kept and judge is not None and os.getenv("EVENT_INTELLIGENCE_EVOLVE", "1").strip() not in {"0", "false", "no"}:
+            kept[0] = self._evolve_winner(kept[0], kept[1] if len(kept) > 1 else None, view, rule_problems,
+                                          repair_lines, lines, judge, entry)
         # v13.28.2: with no outside judge there is no tournament, so the slot's top two were simply the
         # first two lenses (constraints, value chain) and the money and past-case lenses never reached the
         # claim check. And with a judge, a candidate built on one story with no cited rule, deadline,

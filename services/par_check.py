@@ -97,13 +97,23 @@ def nearest_examples(candidate: str, rows: Sequence[Mapping[str, str]], *, good:
     return goods + bads
 
 
-def load_labels(path: str | os.PathLike | None = None) -> list[dict[str, str]]:
+def load_labels(path: str | os.PathLike | None = None, include_reviewer: bool = False) -> list[dict[str, str]]:
+    """The owner's ratings (my_rating). v13.44: include_reviewer=True also returns rows only the reviewer (Claude)
+    rated (your_rating), marked rater="reviewer" - used as writing examples, never to calibrate a judge."""
     target = Path(path or os.getenv(LABELS_ENV) or DEFAULT_LABELS)
     if not target.exists():
         return []
     with target.open(encoding="utf-8-sig", newline="") as handle:
         rows = [dict(r) for r in csv.DictReader(handle)]
-    return [r for r in rows if _clean(r.get("insight")) and _clean(r.get("my_rating"))]
+    out = []
+    for r in rows:
+        if not _clean(r.get("insight")):
+            continue
+        if _clean(r.get("my_rating")):
+            out.append(dict(r, rater="owner"))
+        elif include_reviewer and _clean(r.get("your_rating")):
+            out.append(dict(r, my_rating=r["your_rating"], rater="reviewer"))
+    return out
 
 
 def split(rows: Sequence[Mapping[str, str]]) -> tuple[list[Mapping[str, str]], list[Mapping[str, str]]]:

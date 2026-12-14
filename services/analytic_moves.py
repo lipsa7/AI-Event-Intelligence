@@ -38,6 +38,16 @@ _INTENT = re.compile(r"\b(plans?|vow(?:s|ed)?|pledge[sd]?|intends?|threaten(?:s|
 _DOCUMENT = re.compile(r"\b(filing|complaint|ruling|opinion|rule|notice|10-K|10-Q|8-K|order|bill|act)\b", re.I)
 
 MOVES: dict[str, dict[str, str]] = {
+    # v13.44 (insight report of 14 Dec, mechanism 2): several courts asked for the same remedy - who rules first
+    "first_ruling": {
+        "source": "litigation practice; insight report of 14 Dec 2026",
+        "instruction": "Several courts have been asked for the same remedy (SAME REMEDY ASKED ELSEWHERE). Work out "
+                       "which court is likely to rule on it first, from the stage each case has reached (a motion "
+                       "already filed and pending comes before a petition with no motion), and how that ruling would "
+                       "be used in the other cases (persuasive authority, a template for the order, a reason to wait "
+                       "or settle). The thesis names the court that rules first and the consequence for the others; "
+                       "cite the RELATED CASE records (EVID-CASES-...) in the mechanism chain; the forecast asks "
+                       "whether that court rules on the remedy by a date in the allowed window."},
     "mechanism_explainer": {
         "source": "Money Stuff (Levine), Lawfare",
         "instruction": "Name the specific statute, rule section or legal test that decides the outcome, quote its "
@@ -301,6 +311,9 @@ def signals(view: Mapping[str, Any], records: Sequence[Mapping[str, Any]]) -> di
                                   and not g.get("obvious")) >= 2 else 0.0,
         "parallel_divergence": 3.0 if len([r for r in view.get("parallel") or [] if isinstance(r, Mapping)
                                           and "parallel_case" in r]) >= 2 else 0.0,
+        # v13.44: the strongest signal when two or more courts were asked for the same remedy
+        "first_ruling": 4.5 if sum(1 for r in view.get("remedy_rows") or [] if isinstance(r, Mapping)
+                                   and r.get("same_remedy")) >= 2 else 0.0,
     }
     if view.get("actors"):
         out["constraints"] += 0.5

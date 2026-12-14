@@ -38,6 +38,9 @@ def good_candidate():
                         "remedy": "pre-release evaluator",
                         "remedy_quote": "appoint an independent evaluator to approve new ChatGPT models",
                         "contested_step": "whether a deception statute supports a pre-release gate"},
+        # v13.44: the records the quotes come from carry steps of the argument (quote_not_load_bearing)
+        "mechanism_chain": [{"step": "Texas sues under the DTPA", "evidence_ids": ["E1"]},
+                            {"step": "it asks for a pre-release evaluator", "evidence_ids": ["E2"]}],
         "forecast_probability": 0.35}}
 
 

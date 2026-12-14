@@ -45,6 +45,11 @@ OWN_STAGES = {"actor_moves": "EVENT_INTELLIGENCE_ACTOR_MOVES_MAX_CALLS",
               "judge": "EVENT_INTELLIGENCE_JUDGE_MAX_CALLS"}
 
 
+def slot_calls_worst() -> int:
+    """v13.44: the most Gemini calls one try_variants slot can make (the pre-v13.33 slot + the worst story kind)."""
+    return OLD_STORY_CALLS + max(w for _, w in per_story_new_calls().values())
+
+
 def grounded_per_story() -> int:
     """v13.42.13: every call one story can make on the run's grounded-search helper, counted from the code's limits.
     v13.42.15: the count lives on the orchestrator, so the app's own default budget uses the same figure."""
@@ -55,13 +60,17 @@ def grounded_per_story() -> int:
 def per_story_new_calls() -> dict[str, tuple[int, int]]:
     """(typical, worst) Gemini calls ADDED per explored story since the past runs, from the code's own limits."""
     from services import clause_findings, filings, legal_context, primary_sources
+    from services import authority_status as _authority_status, remedy_tracker as _remedy_tracker
     lenses = 4
     repairs_typical, repairs_worst = 1, 4          # v13.40: second shorten try and second focused repair, per candidate
     rows = {
         # search, extraction, scans, page-reader fallback, legal context (parallel cases, statutes, actors)
         # v13.42.13: worst case was 2 short - the page-reader fallback and the second statute were not counted
-        "lawsuit": (1 + filings.MAX_DOCUMENTS + 3,
-                    1 + 2 * filings.MAX_DOCUMENTS + 1 + (1 + legal_context.MAX_STATUTES + 1)),
+        # v13.44: + same-remedy status lookups and authority-status lookups (services/remedy_tracker.py,
+        # services/authority_status.py); typical: one of each
+        "lawsuit": (1 + filings.MAX_DOCUMENTS + 3 + 2,
+                    1 + 2 * filings.MAX_DOCUMENTS + 1 + (1 + legal_context.MAX_STATUTES + 1)
+                    + _remedy_tracker.MAX_STATUS_LOOKUPS + _authority_status.MAX_LOOKUPS),
         "typed (regulation, merger, export, launch, earnings)": (primary_sources.MAX_DOCUMENTS + 1,
                                                                  primary_sources.MAX_DOCUMENTS + 1),   # + prior cases
         "other": (0, 0),
@@ -84,6 +93,8 @@ def per_story_new_calls() -> dict[str, tuple[int, int]]:
     cards_worst = _S.VARIANT_KEEP * (n + 1) if cards_on else 0
     always_typical = timeline + expert_angles + cards_typical
     always_worst = timeline + expert_angles + cards_worst + 1   # v13.42.6: one retry when the consensus comes back empty
+    always_typical += 1   # v13.44: the evolution rewrite of the story's winner (one Gemini call)
+    always_worst += 1
     return {kind: (extra[0] + 2 + lenses * repairs_typical + min(2, probes) + always_typical,
                    extra[1] + clause_findings.MAX_CLAUSES + lenses * repairs_worst + probes + always_worst)
             for kind, extra in rows.items()}
@@ -285,7 +296,7 @@ def run(topic: str, max_calls: int, blind: bool, as_of: str, stories: int = 0, f
     except Exception:
         pass
     print(f"\nNext: python try_variants.py {report.get('run_id')} --slots 8   (re-test generation on these stories "
-          "without new retrieval; up to 70 Gemini calls a slot)")
+          "without new retrieval; try_variants sets its own per-slot ceiling)")
     return 0
 
 

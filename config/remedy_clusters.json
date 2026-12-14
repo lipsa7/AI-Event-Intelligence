@@ -1,0 +1,33 @@
+{
+  "_about": "v13.44 same-remedy tracker seed (services/remedy_tracker.py). Every row was checked against the source named in it on 14 Dec 2026. 'stage' is what the source shows on that date; the tracker looks the latest step up again during a run (grounded search, source required). Add rows by hand; keep only facts a source states.",
+  "clusters": [
+    {
+      "cluster_id": "openai-state-ag-2026",
+      "defendant": "OpenAI",
+      "defendant_words": ["openai", "chatgpt", "altman"],
+      "rows": [
+        {"filer": "Florida Attorney General", "court": "Highlands County Circuit Court, Florida",
+         "filed": "2026-06-01", "remedy_key": "pre_release_approval",
+         "remedy": "temporary injunction barring OpenAI from advancing new AI models without third-party-approved safety protections (motion of 28 Sep 2026)",
+         "stage": "motion for temporary injunction filed 28 Sep 2026; case removed to federal court and remanded in Sep 2026; no ruling on the motion found",
+         "stage_as_of": "2026-12-14", "source_url": "https://www.newsweek.com/trump-ally-moves-halt-openai-growth-ai-backlash-12498761"},
+        {"filer": "Texas Attorney General", "court": "Collin County District Court, Texas",
+         "filed": "2026-10-23", "remedy_key": "pre_release_approval",
+         "remedy": "order barring OpenAI from releasing any new AI model to Texas users unless a court-approved independent third-party evaluator has reviewed its safety guardrails and approved its release (requested in the petition)",
+         "stage": "original petition filed (DTPA and SCOPE Act counts); no injunction motion or hearing found",
+         "stage_as_of": "2026-12-14", "source_url": "https://fourweekmba.com/ai-texas-asks-a-court-to-vet-new-openai-models-before-release/"},
+        {"filer": "Attorneys General of Arizona, Arkansas, Idaho, Iowa, Kansas, Montana, Nebraska and West Virginia (eight separate suits)",
+         "court": "each state's own state court (e.g. Kansas: Shawnee County District Court)",
+         "filed": "2026-10-14", "remedy_key": "consumer_protection_injunction",
+         "remedy": "injunctions, civil penalties and restitution under state consumer-protection laws",
+         "stage": "complaints filed", "stage_as_of": "2026-12-14",
+         "source_url": "https://www.justsecurity.org/160981/eight-states-sue-openai-chatgpt-safety/"},
+        {"filer": "California Attorney General", "court": "California state court",
+         "filed": "2026-11-16", "remedy_key": "public_nuisance_abatement",
+         "remedy": "relief under California's public nuisance law and Unfair Competition Law (Bus. & Prof. Code section 17200)",
+         "stage": "complaint filed", "stage_as_of": "2026-12-14",
+         "source_url": "https://oag.ca.gov/system/files/attachments/press-docs/complaint-oai-cyber.pdf"}
+      ]
+    }
+  ]
+}

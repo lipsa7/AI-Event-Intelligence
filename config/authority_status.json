@@ -1,0 +1,43 @@
+{
+  "_about": "v13.44 authority-status seed (services/authority_status.py): laws and rulings whose standing changed, checked against the named source on the date given. A run also looks up the statutes a story cites (grounded search, source required).",
+  "authorities": [
+    {
+      "authority": "Fifth Circuit panel opinion in CCIA v. Paxton (Texas SCOPE Act), 24 Jul 2026, 184 F.4th 420",
+      "match_any": [
+        [
+          "scope act"
+        ],
+        [
+          "ccia",
+          "paxton"
+        ],
+        [
+          "section 230",
+          "preempt"
+        ]
+      ],
+      "status": "VACATED: the Fifth Circuit granted rehearing en banc on 28 Oct 2026, which vacates the panel opinion under 5th Cir. R. 41.3; no en banc decision yet",
+      "unsettled": true,
+      "as_of": "2026-12-14",
+      "source_url": "https://www.ca5.uscourts.gov/docs/215c556d-4680-440b-a535-f23f84426e3e/24-50721.pdf",
+      "settled_words": [
+        "en banc",
+        "vacated",
+        "rehearing"
+      ],
+      "problem_match_any": [
+        [
+          "scope act"
+        ],
+        [
+          "ccia",
+          "paxton"
+        ],
+        [
+          "fifth circuit",
+          "section 230"
+        ]
+      ]
+    }
+  ]
+}

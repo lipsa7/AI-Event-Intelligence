@@ -1817,6 +1817,25 @@ Method this time: each run-level limit and shared helper was traced to every pla
 - **Cost estimate:** a lawsuit's worst case was 2 calls short (page-reader fallback, second statute); now 56 added per story at most, 70 with the base story, which the try_variants default of 70 a story covers.
 - Tests: `tests/test_v13_42_13_limits.py` (6). Full suite: no new failures.
 
+## v13.44 (14 Dec 2026): facts the experts had, and learning from reviews
+
+The 14 Dec stage test scored 4 and 2 (best draft 5), below the 23 Nov run's best (6). Its ideas were textbook because the facts an expert would use never reached the writer. Built from the insight report of 14 Dec and the evidence on workarounds (Google AI Co-Scientist; Schoenegger et al. 2024; calibration with small labelled sets). Facts used to seed were checked against their sources on 14 Dec.
+
+New inputs:
+- **Same-remedy case tracker** (`services/remedy_tracker.py`, `config/remedy_clusters.json`). Who else asked a court for the same order, and at what stage: Florida (motion of 28 Sep 2026, Highlands County), Texas (petition of 23 Oct, Collin County), the eight states (14 Oct), California (16 Nov). Each is added as a record with its source. The latest step of up to 2 same-remedy cases is looked up during a run, with a source required. When two or more courts were asked for the same remedy, a forced "first ruling" move asks which court rules first and how the others will use it.
+- **Law and ruling status check** (`services/authority_status.py`, `config/authority_status.json`). Seeded with the Fifth Circuit's rehearing en banc of 28 Oct 2026, which vacated the July SCOPE Act panel ruling (order ca5.uscourts.gov, 24-50721). The statutes a story cites are looked up (up to 2, source required). An idea that relies on an unsettled law or ruling without saying so gets a repairable problem.
+- **Remedy precedents** (`config/remedy_precedents.jsonl`, read with the case library): the FTC's 2020 independent-assessor order and its 2023 proposed pause of Meta launches pending assessor confirmation (a proposal, contested).
+- **Each move starts from different evidence, and the shared evidence is cached once.** The evidence blocks every move of a story shares now sit in the cached start of the prompt; each move names its own focus blocks. Before, every move resent all the blocks after its task, uncached.
+- Blind runs never see a seeded case, stage or ruling dated after their as-of date.
+
+New checks and steps:
+- **Forecasts: median across model families** (Google, OpenAI, Alibaba) instead of pooling every sample; samples of one model share its blind spots.
+- **A forecast needs a resolution source**; **a legal quote must come from a record the reasoning chain cites** (both repairable).
+- **Evolution of the winner** (Co-Scientist's evolution step): one rewrite of each story's winner, anchored on a record it does not use and able to take the runner-up's best element. It is kept only if it passes every rule check, is not contradicted by its sources, and the outside judge prefers it.
+- **Learning from reviews:** the writer now sees one rejected example with its reason beside the owner's approved ones; the 50 published expert insights rated 8 or more (config/expert_ideas_*.json, shown to the writer for the first time); and the best earlier draft on the same story with its review, so a rerun starts from it. Reviewer ratings are stored in their own column (your_rating) and are never used to calibrate a judge. The 14 Dec ratings (4, 2, 5) and the 23 Nov best draft (6) are saved.
+- Search budget per lawsuit story 18 to 22 (2 + 2 lookups). try_variants' per-slot ceiling is now counted from the code (75; was a fixed 70).
+- Tests: `tests/test_v13_44_inputs.py` (11). Full suite: no new failures.
+
 ## v13.43.1 (14 Dec 2026): fixable drafts were dropped
 
 The best Texas draft of the 14 Dec stage test was dropped for a deadline 364 days out, no forecast probability, quotes not found in the records and no primary authority. Three of those are fixable, but:

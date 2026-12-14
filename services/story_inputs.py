@@ -145,6 +145,50 @@ def build(orch: Any, labels: Sequence[str], rows: Sequence[Any], analysis: Seque
                                                        ensure_ascii=False))
     except Exception as error:
         logger.info("legal context failed: %s", type(error).__name__)
+    # v13.44 (insight report of 14 Dec, mechanisms 2 and 3): who else asked a court for this remedy, and whether
+    # every law and ruling involved still stands - both added to the evidence as records with their sources.
+    try:
+        from services import authority_status, remedy_tracker
+        helper = orch._grounded_helper()
+        answer = getattr(helper, "answer", None) if helper else None
+        own_ids = getattr(orch, "_story_own_ids", None) or set()
+        own_text = " ".join(list(labels) + [_clean(_as_mapping(r).get("text"))[:800] for r in rows
+                                            if not own_ids or _clean(_as_mapping(r).get("evidence_id")) in own_ids][:20]
+                            + [_clean(r.get("text"))[:4000] for r in view.get("filings") or []])
+        as_of = max((_clean(_as_mapping(r).get("published_at"))[:10] for r in rows
+                     if _clean(_as_mapping(r).get("published_at"))[:4].isdigit()), default="")
+        from services import blind_mode as _blind
+        cutoff = (_blind.as_of() or "")[:10] if _blind.on() else ""
+        if remedy_tracker.on():
+            remedy_rows = remedy_tracker.match(own_text)
+            if cutoff:   # a blind run never sees a case filed, or a stage reported, after its as-of date
+                remedy_rows = [r if _clean(r.get("stage_as_of"))[:10] <= cutoff else
+                               dict(r, stage=f"stage after filing not known as of {cutoff}", stage_as_of=cutoff)
+                               for r in remedy_rows if _clean(r.get("filed"))[:10] <= cutoff]
+            if remedy_rows:
+                view["remedy_rows"] = remedy_rows
+                view["remedy_block"] = remedy_tracker.block(remedy_rows)
+                extra_records += remedy_tracker.records(remedy_rows)
+                looked, receipt = remedy_tracker.status_lookups(remedy_rows, answer, as_of)
+                extra_records += looked
+                view["remedy_receipt"] = dict(receipt, rows=len(remedy_rows),
+                                              same_remedy=sum(1 for r in remedy_rows if r.get("same_remedy")))
+                logger.info("remedy_tracker=%s", json.dumps(view["remedy_receipt"], ensure_ascii=False))
+        if authority_status.on():
+            auths = [a for a in authority_status.mentioned(own_text)
+                     if not cutoff or _clean(a.get("as_of"))[:10] <= cutoff]
+            extra_records += authority_status.seed_records(auths)
+            seeded = " ".join(_clean(a.get("authority")) for a in auths).casefold()
+            cites = [c for c in (_as_mapping(view.get("legal_context_receipt")).get("statutes_cited") or [])
+                     if _clean(c).casefold() not in seeded]
+            recs, unsettled, receipt = authority_status.lookups(cites, answer, as_of)
+            extra_records += recs
+            view["authorities"] = auths + unsettled
+            view["authority_block"] = authority_status.block(view["authorities"])
+            view["authority_receipt"] = dict(receipt, seeded=len(auths))
+            logger.info("authority_status=%s", json.dumps(view["authority_receipt"], ensure_ascii=False))
+    except Exception as error:
+        logger.info("remedy tracker / authority status failed: %s", type(error).__name__)
     if view.get("filings_unverified_block"):   # v13.38: after legal context, which sets unverified_block
         view["unverified_block"] = "\n\n".join(b for b in (view.get("unverified_block"), view["filings_unverified_block"]) if b)
     try:

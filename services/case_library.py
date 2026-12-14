@@ -29,17 +29,26 @@ def _clean(value: Any) -> str:
     return " ".join(str(value or "").split())
 
 
+# v13.44 (insight report of 14 Dec, mechanism 5): remedy precedents - when has a regulator or court imposed an outside
+# assessor or gated a release on one - shipped with the code (data/ is not in git) and read with the library.
+REMEDY_SEED = Path(__file__).resolve().parent.parent / "config" / "remedy_precedents.jsonl"
+
+
 def load(path: Path | None = None, approved_only: bool = True) -> list[dict[str, Any]]:
     target = Path(os.getenv(PATH_ENV) or path or DEFAULT_PATH)
-    if not target.exists():
-        return []
+    lines = target.read_text(encoding="utf-8").splitlines() if target.exists() else []
+    if not os.getenv(PATH_ENV) and path is None and REMEDY_SEED.exists():
+        lines += REMEDY_SEED.read_text(encoding="utf-8").splitlines()
     out = []
-    for line in target.read_text(encoding="utf-8").splitlines():
+    seen: set[str] = set()
+    for line in lines:
         try:
             row = json.loads(line)
         except ValueError:
             continue
-        if isinstance(row, dict) and row.get("case_id") and (row.get("approved") or not approved_only):
+        if isinstance(row, dict) and row.get("case_id") and (row.get("approved") or not approved_only) \
+                and row["case_id"] not in seen:
+            seen.add(row["case_id"])
             out.append(row)
     return out
 
@@ -49,7 +58,8 @@ def _bag(text: str) -> set[str]:
 
 
 def describe(case: Mapping[str, Any]) -> str:
-    return " ".join(_clean(case.get(k)) for k in ("legal_theory", "plaintiff_type", "defendant_sector", "key_holding")) \
+    return " ".join(_clean(case.get(k)) for k in ("legal_theory", "remedy_type", "plaintiff_type", "defendant_sector",
+                                                  "key_holding")) \
         + " " + " ".join(case.get("mechanism_tags") or [])
 
 

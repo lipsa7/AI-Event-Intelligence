@@ -108,6 +108,12 @@ def _no_variant_view_in_tests(monkeypatch):
     monkeypatch.setenv("EVENT_INTELLIGENCE_LEARNED_MOVES", "0")   # v13.35: the owner's learned moves never change tests
     monkeypatch.setenv("EVENT_INTELLIGENCE_BLIND", "0")
     monkeypatch.setenv("EVENT_INTELLIGENCE_PREDICTABILITY", "0")    # v13.36: no prediction calls in older tests
+    # v13.44: no related-case / authority lookups, no evolution rewrite, and no resolution-source check in older
+    # tests (their fixtures predate the field); tests/test_v13_44_inputs.py turns them on
+    monkeypatch.setenv("EVENT_INTELLIGENCE_REMEDY_TRACKER", "0")
+    monkeypatch.setenv("EVENT_INTELLIGENCE_AUTHORITY_STATUS", "0")
+    monkeypatch.setenv("EVENT_INTELLIGENCE_EVOLVE", "0")
+    monkeypatch.setenv("EVENT_INTELLIGENCE_RESOLUTION_CHECK", "0")
     monkeypatch.setenv("EVENT_INTELLIGENCE_VERIFY_GROUNDED", "0")   # v13.36: no page fetches in older tests
     monkeypatch.setenv("EVENT_INTELLIGENCE_MARKET_PRIOR", "0")      # v13.36: no market searches in older tests
     monkeypatch.setenv("EVENT_INTELLIGENCE_FETCH_FALLBACKS", "")     # v13.38: no Wayback or Jina calls in tests

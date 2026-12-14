@@ -139,11 +139,13 @@ def test_review_fixes():
 
 def test_owner_examples_in_move_prompt(monkeypatch):
     from services import par_check
-    monkeypatch.setattr(par_check, "load_labels", lambda path=None: [
+    monkeypatch.setattr(par_check, "load_labels", lambda path=None, include_reviewer=False: [
         {"insight": "Texas's evaluator demand gives OpenAI a 90-day release lag", "my_rating": "good"},
         {"insight": "Something generic", "my_rating": "generic restatement"}])
     text = variant_view.move_instruction({"labels": ["Texas OpenAI evaluator"], "claims": []}, "constraints")
-    assert "INSIGHTS THE OWNER APPROVED" in text and "90-day release lag" in text and "Something generic" not in text
+    assert "INSIGHTS THE OWNER APPROVED" in text and "90-day release lag" in text
+    # v13.44: one rejected example is now shown too, labelled as rejected (contrast, not imitation)
+    assert "Something generic" not in text.split("AN INSIGHT REJECTED IN REVIEW")[0]
 
 
 def test_case_library_tool_reads_v4_snippets():

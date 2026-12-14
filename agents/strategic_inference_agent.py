@@ -943,6 +943,15 @@ def _clean_block(value: Any) -> str:
     return "\n".join(" ".join(line.split()) for line in str(value or "").splitlines()).strip()
 
 
+def _lens_own_part(instruction: Any, mark: str, common: str) -> str:
+    """v13.44: a lens instruction without the shared evidence blocks (they are sent once, before TASK)."""
+    text = str(instruction or "")
+    if not common or mark not in text:
+        return text
+    head, tail = text.split(mark, 1)
+    return head + (tail[len(common):] if tail.startswith(common) else tail)
+
+
 def _prompt_event_ids(digest: Any, event_ids: Any, cap: int = 60) -> list[str]:
     """Event IDs listed in the generator prompt: every event the shown evidence cites, then others."""
     cited = []
@@ -5419,6 +5428,14 @@ class StrategicInferenceAgent:
         merged: Dict[str, Any] = {"analysis_summary": "", "connections": [], "candidate_insights": [],
                                   "what_to_watch": [], "critical_unknowns": [], "_lens_calls": []}
         shared_cache_key = ""   # v13.43
+        # v13.44: the evidence blocks every move of the story shares (after variant_view.SHARED_BLOCKS_MARK) go into
+        # the shared start, before TASK, so they are cached once; each lens call sends only its move's own part.
+        mark = "=== STORY EVIDENCE (the same for every move of this story) ==="
+        tails = [str(lens.get("instruction") or "").split(mark, 1)[1] for lens in lenses
+                 if mark in str(lens.get("instruction") or "")]
+        common_blocks = tails[0] if tails and len(tails) == len(lenses) else ""
+        if common_blocks and not all(t.startswith(common_blocks) for t in tails):
+            common_blocks = min(tails, key=len) if all(t.startswith(min(tails, key=len)) for t in tails) else ""
         for lens in lenses:
             name = _clean(lens.get("name")) or "lens"
             # v13.32 (research report of 23 Nov, free-tier priorities): the part every lens call of a story shares
@@ -5439,8 +5456,9 @@ class StrategicInferenceAgent:
                 + "\nAllowed constraint IDs: " + json.dumps(list(constraint_ids)[:40], ensure_ascii=False)
                 + ("\n\n" + contracts if contracts else "")
                 + "\n\n" + schema
+                + ("\n\n" + mark + "\n" + _clean_block(common_blocks) if common_blocks else "")
                 + f"\n\nTASK: ONE candidate insight through the {name.upper()} lens.\n\n"
-                + _clean_block(lens.get("instruction"))
+                + _clean_block(_lens_own_part(lens.get("instruction"), mark, common_blocks))
                 + "\n\nReturn at most 1 candidate insight, written through this lens only, in the structure above; "
                   "return none if the evidence does not support one. JSON only."
             )

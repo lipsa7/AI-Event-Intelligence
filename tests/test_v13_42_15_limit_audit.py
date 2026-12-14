@@ -9,12 +9,13 @@ def test_consensus_default_covers_every_explored_story(monkeypatch):
     monkeypatch.setenv("EVENT_INTELLIGENCE_STORY_TIMELINE", "1")
     monkeypatch.delenv("EVENT_INTELLIGENCE_CONSENSUS_SEARCHES", raising=False)
     monkeypatch.setenv("EVENT_INTELLIGENCE_INSIGHT_EXPLORATION", "5")
-    assert S.grounded_per_story() == 18
-    assert S.default_consensus_searches() == 5 * 18 + 10   # was a fixed 60: stories 4 and 5 had no search
+    per = S.grounded_per_story()   # 18 in v13.42.15, 22 since v13.44
+    assert per >= 18
+    assert S.default_consensus_searches() == 5 * per + 10   # was a fixed 60: stories 4 and 5 had no search
     monkeypatch.setenv("EVENT_INTELLIGENCE_INSIGHT_EXPLORATION", "1")
     assert S.default_consensus_searches() == 60             # never below the old figure
     monkeypatch.setenv("EVENT_INTELLIGENCE_INSIGHT_EXPLORATION", "15")
-    assert S.default_consensus_searches() == 15 * 18 + 10
+    assert S.default_consensus_searches() == min(500, 15 * per + 10)
 
 
 def test_fresh_run_uses_the_same_count():
@@ -39,7 +40,7 @@ def test_helper_budget_reads_the_sized_default(monkeypatch):
     service = S.__new__(S)
     service.extraction_agent = type("A", (), {"llm": object()})()
     assert service._grounded_helper()
-    assert seen["max_calls"] == 100
+    assert seen["max_calls"] == 5 * S.grounded_per_story() + 10
 
 
 def test_wayback_and_jina_grow_with_stories(monkeypatch):

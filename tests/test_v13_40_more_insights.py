@@ -84,7 +84,9 @@ def test_fetch_budgets_reset_each_run():
 
 def test_try_variants_default_ceiling_scales_with_slots():
     source = open("try_variants.py", encoding="utf-8").read()
-    assert "70 * max(1, args.slots)" in source   # v13.42.8: was 40
+    assert "slot_calls_worst() * max(1, args.slots)" in source   # v13.44: counted from the code (was 70, then 40)
+    from tools.fresh_run import slot_calls_worst
+    assert slot_calls_worst() > 14   # depends on which stages are on (tests switch most off)
 
 
 def test_lawsuits_never_get_the_money_moves():
