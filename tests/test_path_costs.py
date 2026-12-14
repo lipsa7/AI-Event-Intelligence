@@ -36,7 +36,8 @@ def test_per_model_usage_keeps_its_shape():
     gemini.usage_snapshot(reset=True)
     gemini.record_usage("m", {"prompt_token_count": 5, "cached_content_token_count": 3})
     assert gemini.usage_snapshot(reset=True)["m"] == {"calls": 1, "failed_calls": 0, "prompt_tokens": 5,
-                                                      "output_tokens": 0, "thinking_tokens": 0}
+                                                      "output_tokens": 0, "thinking_tokens": 0,
+                                                      "cached_tokens": 3}   # v13.43: priced per model
     gemini.stage_snapshot(reset=True)
 
 

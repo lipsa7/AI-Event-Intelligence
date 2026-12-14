@@ -71,6 +71,8 @@ class _Resp:
 
 def test_other_developer_judge_falls_back_when_a_model_is_not_served(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "k")
+    # v13.43: the default list has one Qwen model now; the fallback is tested with two set by GROQ_OTHER_MODELS
+    monkeypatch.setenv("GROQ_OTHER_MODELS", "qwen/qwen3.8-27b,qwen/qwen3-32b")
     outside_judge.reset()
     outside_judge._RECENT_TOKENS.clear()
     seen = []

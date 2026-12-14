@@ -194,3 +194,39 @@ def _lone_reports_to_attach(events: Sequence[Mapping[str, Any]], story_of: Seque
         if share >= ATTACH_MIN_SHARE and len(rare_shared) >= ATTACH_MIN_SHARED_WORDS:
             out[index] = stories[target][0]
     return out
+
+
+# v13.43 (14 Dec stage test): a story's label is its first event's title, and scraped titles can carry page furniture -
+# "Jon Brodkin – Nov 17, 2026 1:13 pm | 89 Credit: Getty Images | Visual China Group California sued OpenAI...". The
+# label is what the consensus, timeline, parallel-case and DocumentCloud searches are built from, so bylines,
+# photo credits and comment counts became search words (both stories found 0 parallel cases). Removed here.
+_MONTH = r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?"
+_LEAD_BYLINE_DATE = re.compile(
+    r"^\s*(?:[Bb]y\s+)?[A-Z][\w'.-]+(?:\s+[A-Z][\w'.-]+){0,3}\s*[-–—,|]\s*" + _MONTH
+    + r"\s+\d{1,2},?\s+\d{4}(?:,?\s+\d{1,2}:\d{2}\s*(?:[ap]\.?m\.?)?)?(?:\s+[A-Z]{2,4})?\s*")
+_FURNITURE = re.compile(r"(?i)\b(?:credit|photo|image|getty images|reuters/|ap photo|afp via|visual china group)\b")
+_DATE_ONLY = re.compile(r"^\s*(?:" + _MONTH + r"\s+\d{1,2},?\s+\d{4}|\d{1,2}:\d{2}\s*[ap]\.?m\.?|\d+)\s*$", re.I)
+
+
+def clean_label(label: str) -> str:
+    """The story's own words: page furniture (byline and date, photo credits, comment counts, a repeated
+    heading after " # ", an outlet name at the end) removed. Unchanged if nothing would be left."""
+    text = _clean(label)
+    original = text
+    text = text.split(" # ")[0]
+    parts = [p.strip() for p in re.split(r"\s+\|\s+", text)]
+    kept = []
+    for part in parts:
+        part = _LEAD_BYLINE_DATE.sub("", part).strip()
+        if not part or _DATE_ONLY.match(part):
+            continue
+        if _FURNITURE.search(part):
+            # keep what follows the credit's agency name when the story text runs on in the same segment
+            tail = re.split(r"(?i)visual china group|getty images|ap photo|afp via getty images", part)[-1].strip()
+            if len(tail.split()) >= 4 and not _FURNITURE.search(tail):
+                kept.append(tail)
+            continue
+        kept.append(part)
+    text = " | ".join(kept)
+    text = _OUTLET_SUFFIX.sub("", text).strip() if len(text.split()) > 6 else text
+    return text if len(text.split()) >= 3 else original

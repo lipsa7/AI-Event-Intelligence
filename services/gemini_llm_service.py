@@ -571,10 +571,14 @@ def stage_snapshot(reset: bool = False) -> Dict[str, Dict[str, int]]:
         return snapshot
 
 
-def record_usage(model: str, usage: Mapping[str, Any] | None, *, failed: bool = False) -> None:
+def record_usage(model: str, usage: Mapping[str, Any] | None, *, failed: bool = False, flex: bool = False) -> None:
+    """v13.43: the per-model row also counts cached tokens (billed at the caching price), and Flex-tier calls are
+    kept under "<model> (flex)" (billed at half) - so services/gemini_prices.py can price the run exactly."""
     with _USAGE_LOCK:
-        row = _USAGE.setdefault(_clean(model) or "unknown", {
-            "calls": 0, "failed_calls": 0, "prompt_tokens": 0, "output_tokens": 0, "thinking_tokens": 0})
+        row = _USAGE.setdefault((_clean(model) or "unknown") + (" (flex)" if flex else ""), {
+            "calls": 0, "failed_calls": 0, "prompt_tokens": 0, "output_tokens": 0, "thinking_tokens": 0,
+            "cached_tokens": 0})
+        row.setdefault("cached_tokens", 0)
         by_stage = _BY_STAGE.setdefault(_current_stage_locked(), _stage_row())
         if failed:
             row["failed_calls"] += 1
@@ -805,6 +809,136 @@ def usage_snapshot(reset: bool = False) -> Dict[str, Dict[str, int]]:
         return snapshot
 
 
+def reset_run_counters() -> None:
+    """v13.43: Flex and duplicate-request counts start again with each run (called at run start)."""
+    with _USAGE_LOCK:
+        _FLEX.update(served=0, fell_back=0, in_a_row=0, off=False, wait_seconds=0.0)
+        _SEEN_PROMPTS.clear()
+        _DUPLICATES["count"] = 0
+        _CACHE_STATS.update(created=0, used=0, failed=0)
+
+
+# v13.43 (cost optimisation, same quality): the Flex tier runs the SAME model at half the Standard price
+# (ai.google.dev/gemini-api/docs/flex-inference: "priced at 50% of the standard API"; "Minutes (1-15 min
+# target)" latency; requests "may be preempted or evicted"; "No server-side fallback"). So it is opt-in
+# (EVENT_INTELLIGENCE_GEMINI_FLEX=1, or --flex on the run tools), each Flex request waits at most
+# EVENT_INTELLIGENCE_FLEX_TIMEOUT seconds (default 60, the timeout in Google's own fallback example) and then the
+# same request is sent on Standard - Google's documented client-side fallback - and after 3 fallbacks in a row
+# Flex is switched off for the rest of the run, so a busy Flex queue costs at most about 3 minutes, never quality.
+_FLEX: Dict[str, Any] = {"served": 0, "fell_back": 0, "in_a_row": 0, "off": False, "wait_seconds": 0.0}
+FLEX_MAX_FALLBACKS_IN_A_ROW = 3
+
+
+def flex_wanted() -> bool:
+    with _USAGE_LOCK:
+        if _FLEX["off"]:
+            return False
+    return os.getenv("EVENT_INTELLIGENCE_GEMINI_FLEX", "").strip().casefold() in {"1", "true", "yes"}
+
+
+def flex_timeout() -> float:
+    try:
+        return max(5.0, float(os.getenv("EVENT_INTELLIGENCE_FLEX_TIMEOUT", "") or 60))
+    except ValueError:
+        return 60.0
+
+
+def flex_result(served: bool, waited: float = 0.0) -> None:
+    with _USAGE_LOCK:
+        if served:
+            _FLEX["served"] += 1
+            _FLEX["in_a_row"] = 0
+        else:
+            _FLEX["fell_back"] += 1
+            _FLEX["in_a_row"] += 1
+            _FLEX["wait_seconds"] += float(waited)
+            if _FLEX["in_a_row"] >= FLEX_MAX_FALLBACKS_IN_A_ROW:
+                _FLEX["off"] = True
+
+
+def flex_stats() -> Dict[str, Any]:
+    with _USAGE_LOCK:
+        return dict(_FLEX)
+
+
+# v13.43: identical requests sent twice in one run (same model, system prompt, prompt, JSON mode) are counted,
+# not reused - reusing would change what the run does (some repeats are deliberate samples); the count shows
+# whether a cache would save anything.
+_SEEN_PROMPTS: set = set()
+_DUPLICATES: Dict[str, int] = {"count": 0}
+
+
+def note_request(key: str) -> None:
+    with _USAGE_LOCK:
+        if key in _SEEN_PROMPTS:
+            _DUPLICATES["count"] += 1
+        else:
+            _SEEN_PROMPTS.add(key)
+
+
+def duplicate_requests() -> int:
+    with _USAGE_LOCK:
+        return int(_DUPLICATES["count"])
+
+
+# v13.43 (cost, same quality): explicit context caching for a prompt start several calls share. The 14 Dec stage
+# test log showed the 4 lens calls of a story sending the same ~15,000-25,000-token start one after another (the
+# shared part first, since v13.32) yet 0 cached tokens - implicit caching is best effort. Google: "In cases where
+# you want to guarantee cost savings, you can still use our explicit caching API" (Gemini implicit caching
+# announcement, 8 May 2025). Cached tokens are billed at the caching price (3.1 Pro: $0.20 per 1M against $2.00;
+# ai.google.dev/pricing, read 14 Dec 2026) plus storage by the hour ($4.50 per 1M tokens an hour on Pro), and the
+# model receives the same text (the cache is a prefix of the prompt), so the answer is unchanged.
+# A caller registers the shared start (share_prefix) and releases it after its calls (release_prefix); a call
+# whose prompt starts with it sends only the rest. If the cache cannot be made or used, the full prompt is sent.
+_PREFIXES: Dict[str, str] = {}            # sha of prefix -> prefix
+_CACHES: Dict[str, Any] = {}              # sha of (model, system, prefix) -> (client, cache name)
+_CACHE_STATS: Dict[str, int] = {"created": 0, "used": 0, "failed": 0}
+EXPLICIT_CACHE_MIN_CHARS = 20000          # about 5,000 tokens: above the 4,096-token minimum on Gemini 3 models
+
+
+def explicit_cache_on() -> bool:
+    return os.getenv("EVENT_INTELLIGENCE_EXPLICIT_CACHE", "1").strip().casefold() not in {"0", "false", "no"}
+
+
+def share_prefix(prefix: str) -> str:
+    import hashlib
+    if len(prefix or "") < EXPLICIT_CACHE_MIN_CHARS or not explicit_cache_on():
+        return ""
+    key = hashlib.sha256(prefix.encode("utf-8")).hexdigest()
+    with _USAGE_LOCK:
+        _PREFIXES[key] = prefix
+    return key
+
+
+def release_prefix(key: str) -> None:
+    """Forget the shared start and delete its caches at once (storage is billed until then)."""
+    if not key:
+        return
+    with _USAGE_LOCK:
+        _PREFIXES.pop(key, None)
+        doomed = [(k, v) for k, v in _CACHES.items() if k.endswith(":" + key)]
+        for k, _ in doomed:
+            _CACHES.pop(k, None)
+    for _, (client, name) in doomed:
+        try:
+            client.caches.delete(name=name)
+        except Exception:
+            pass
+
+
+def _registered_prefix(text: str) -> tuple[str, str]:
+    with _USAGE_LOCK:
+        for key, prefix in _PREFIXES.items():
+            if text.startswith(prefix):
+                return key, prefix
+    return "", ""
+
+
+def cache_stats() -> Dict[str, int]:
+    with _USAGE_LOCK:
+        return dict(_CACHE_STATS)
+
+
 class GeminiLLMService:
     """
     Compatibility adapter around the official google-genai SDK.
@@ -946,6 +1080,32 @@ class GeminiLLMService:
                 api_key=resolved_key
             )
         )
+
+    def _explicit_cache(self, model: str, system_prompt: Any, text: str) -> str:
+        """v13.43: the cache name for this call's registered shared start ("" = send the full prompt)."""
+        key, prefix = _registered_prefix(text)
+        if not key or not hasattr(getattr(self, "_client", None), "caches"):
+            return ""
+        import hashlib
+        cache_key = hashlib.sha256(f"{model}|{system_prompt or ''}".encode("utf-8")).hexdigest() + ":" + key
+        with _USAGE_LOCK:
+            known = _CACHES.get(cache_key)
+            if known:
+                return known[1]
+        try:
+            kwargs: Dict[str, Any] = {"contents": [prefix], "ttl": "900s", "display_name": "event-intelligence"}
+            if _clean(system_prompt):
+                kwargs["system_instruction"] = _clean(system_prompt)
+            cache = self._client.caches.create(model=model, config=self._types.CreateCachedContentConfig(**kwargs))
+        except Exception as error:   # e.g. below the model's minimum, or caching not offered: full prompt
+            with _USAGE_LOCK:
+                _CACHE_STATS["failed"] += 1
+            logger.info("explicit cache not made (%s); full prompt sent", type(error).__name__)
+            return ""
+        with _USAGE_LOCK:
+            _CACHES[cache_key] = (self._client, cache.name)
+            _CACHE_STATS["created"] += 1
+        return cache.name
 
     @classmethod
     def strategic(
@@ -1124,6 +1284,7 @@ class GeminiLLMService:
         _replay_key = _replay.key("gemini", chosen_model, system_prompt, user_text, wants_json)
         if _replay.mode() == "replay":
             return _replay.get("gemini", _replay_key)
+        note_request(_replay_key)   # v13.43: counts identical paid requests in a run (see duplicate_requests)
 
         config_kwargs: Dict[
             str,
@@ -1247,6 +1408,15 @@ class GeminiLLMService:
                 **config_kwargs
             )
         )
+        # v13.43: the registered shared start goes in an explicit cache; only the rest is sent (see share_prefix)
+        send_text, send_kwargs = user_text, dict(config_kwargs)
+        cached_name = self._explicit_cache(chosen_model, system_prompt, user_text) if not proxy_dir() else ""
+        if cached_name:
+            prefix_len = len(_registered_prefix(user_text)[1])
+            send_text = user_text[prefix_len:]
+            send_kwargs.pop("system_instruction", None)   # it is in the cache with the shared start
+            send_kwargs["cached_content"] = cached_name
+            config = self._types.GenerateContentConfig(**send_kwargs)
 
         started = (
             time.perf_counter()
@@ -1295,22 +1465,59 @@ class GeminiLLMService:
                 break
             consume_call()   # v6.36.2: every attempt (retries included) counts toward an optional ceiling
             try:
-                response = (
-                    self
-                    ._client
-                    .models
-                    .generate_content(
-                        model=(
-                            chosen_model
-                        ),
-                        contents=(
-                            user_text
-                        ),
-                        config=(
-                            config
-                        ),
+                response = None
+                if flex_wanted() and "service_tier" in (getattr(self._types.GenerateContentConfig, "model_fields", {}) or {}):
+                    # v13.43: Flex first (same model, half price); on any Flex failure or timeout the same
+                    # request goes on Standard at once (no extra ceiling call: an unserved Flex request is not
+                    # billed). See flex_wanted().
+                    flex_started = time.perf_counter()
+                    try:
+                        flex_kwargs = dict(send_kwargs, service_tier="flex")
+                        http_options = getattr(self._types, "HttpOptions", None)
+                        if http_options is not None:
+                            flex_kwargs["http_options"] = http_options(timeout=int(flex_timeout() * 1000))
+                        response = self._client.models.generate_content(
+                            model=chosen_model, contents=send_text,
+                            config=self._types.GenerateContentConfig(**flex_kwargs))
+                        flex_result(True)
+                        self.last_request_metadata["service_tier"] = "flex"
+                    except Exception as flex_error:
+                        flex_result(False, time.perf_counter() - flex_started)
+                        retry_events.append({"kind": "flex_fallback", "error_type": type(flex_error).__name__,
+                                             "waited_seconds": round(time.perf_counter() - flex_started, 1)})
+                        response = None
+                if response is None and cached_name:
+                    try:
+                        response = self._client.models.generate_content(
+                            model=chosen_model, contents=send_text, config=config)
+                    except Exception as cache_error:   # cache gone or refused: the full prompt, same request
+                        with _USAGE_LOCK:
+                            _CACHE_STATS["failed"] += 1
+                        retry_events.append({"kind": "explicit_cache_fallback",
+                                             "error_type": type(cache_error).__name__})
+                        cached_name, send_text, send_kwargs = "", user_text, dict(config_kwargs)
+                        config = self._types.GenerateContentConfig(**config_kwargs)
+                        response = None
+                    else:
+                        with _USAGE_LOCK:
+                            _CACHE_STATS["used"] += 1
+                if response is None:
+                    response = (
+                        self
+                        ._client
+                        .models
+                        .generate_content(
+                            model=(
+                                chosen_model
+                            ),
+                            contents=(
+                                send_text
+                            ),
+                            config=(
+                                config
+                            ),
+                        )
                     )
-                )
 
                 break
 
@@ -1635,7 +1842,8 @@ class GeminiLLMService:
             "gemini_llm_run=%s",
             self.last_request_metadata,
         )
-        record_usage(chosen_model, self.last_request_metadata.get("usage"))
+        record_usage(chosen_model, self.last_request_metadata.get("usage"),
+                     flex=self.last_request_metadata.get("service_tier") == "flex")
         if _replay.mode() == "record":
             _replay.put("gemini", _replay_key, content, user_text)
 

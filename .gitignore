@@ -48,3 +48,5 @@ data/filings_cache/
 # v13.42.14: free-judge token counts per day
 data/groq_usage.json
 data/groq_usage.tmp
+data/google_search_usage.json
+data/google_search_usage.tmp

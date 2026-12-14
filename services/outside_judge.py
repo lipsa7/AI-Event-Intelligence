@@ -316,6 +316,14 @@ def _groq_ask(prompt: str, post: Callable[..., Any], sleep: Callable[[float], An
             sleep(min(65.0, max(1.0, wait)))
             errors.append("groq: HTTP 429")
             continue
+        if status == 400 and "response_format" in body and "validate json" in _detail(response).casefold():
+            # v13.43 (14 Dec stage-test log: qwen/qwen3.8-27b answered "HTTP 400 Failed to validate JSON", so the
+            # other-developer forecast judge gave nothing): Groq refuses a reply that breaks JSON mode
+            # (error code json_validate_failed). Ask once more without JSON mode; the prompt still asks for JSON
+            # and every caller reads the object out of the text (variant_view._parse).
+            body = {k: v for k, v in body.items() if k != "response_format"}
+            errors.append("groq: JSON mode refused the reply; asked again without it")
+            continue
         if status >= 400:
             errors.append(f"groq: HTTP {status} {_detail(response)}".strip())
             break
@@ -451,7 +459,9 @@ def judge_or(fallback: Callable[[str], Any]) -> tuple[Callable[[str], Any], str]
 # answers is used for the rest of the run. GROQ_OTHER_MODELS overrides the list (comma-separated).
 # v13.31: Llama 3.1 8B and 3.3 70B were shut down on Groq's free tiers on 16 Aug 2026 (research report of 22 Nov),
 # so Alibaba's Qwen preview is the only non-OpenAI family there.
-OTHER_DEVELOPER_MODELS = ("qwen/qwen3.8-27b", "qwen/qwen3-32b")
+# v13.43: qwen/qwen3-32b removed - Groq answers 404 "does not exist" (14 Dec log) and its rate-limits page
+# (read 13 Dec 2026) lists qwen/qwen3.8-27b as the only Qwen model
+OTHER_DEVELOPER_MODELS = ("qwen/qwen3.8-27b",)
 
 
 def ask_other_developer(prompt: str, post: Callable[..., Any] | None = None) -> str:

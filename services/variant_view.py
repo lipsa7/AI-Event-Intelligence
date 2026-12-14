@@ -532,8 +532,12 @@ def _window_text() -> str:
     """v13.42.9: the writer was told 'an outcome within a year' (and never given the date) while the checks accept
     7 to MAX_HORIZON_DAYS days from today - so many first drafts failed the window and needed a repair call."""
     from services import blind_mode
-    return (f"due {MIN_HORIZON_DAYS} to {MAX_HORIZON_DAYS} days after TODAY ({blind_mode.now().strftime('%Y-%m-%d')}"
-            f"), not later")
+    from datetime import timedelta
+    now = blind_mode.now()
+    # v13.43 (14 Dec stage test: 2 of 7 drafts still set a deadline 364 days out): the exact first and last dates
+    return (f"due {MIN_HORIZON_DAYS} to {MAX_HORIZON_DAYS} days after TODAY ({now.strftime('%Y-%m-%d')}), i.e. "
+            f"between {(now + timedelta(days=MIN_HORIZON_DAYS)).strftime('%Y-%m-%d')} and "
+            f"{(now + timedelta(days=MAX_HORIZON_DAYS)).strftime('%Y-%m-%d')}, not later")
 
 
 def structure_problems(candidate: Mapping[str, Any], today: datetime | None = None) -> list[str]:
@@ -1174,7 +1178,7 @@ def need_text(code: str) -> str:
         return ("the number " + code.split(":", 1)[1] + " comes from a record about something else; use a number "
                 "or date from THIS story's records, or none")
     if code.startswith("call_horizon_"):
-        return (f"move the forecast deadline to between {MIN_HORIZON_DAYS} and {MAX_HORIZON_DAYS} days from today "
+        return (f"move the forecast deadline so it is {_window_text()} "
                 "- pick the nearest checkable step on the way to the outcome (a filing, a hearing, a comment "
                 "deadline, a statement)")
     if code.startswith("thesis_"):

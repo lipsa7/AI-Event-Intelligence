@@ -28,6 +28,8 @@ from __future__ import annotations
 import concurrent.futures
 import logging
 import os
+import json
+from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 logger = logging.getLogger("event_intelligence." + __name__)
@@ -101,6 +103,55 @@ def _blind_filter(rows: list) -> list:
         return blind_mode.filter_rows(rows)
     except Exception:
         return rows
+
+
+# v13.43 (cost): grounded calls were counted on the call ceiling but their tokens were never recorded, and the
+# Google searches they run were not counted against the 5,000 free a month (ai.google.dev/pricing, read 14 Dec
+# 2026: "5,000 free search requests per month (shared across all Gemini 3.x models), then $14 per 1,000").
+import threading as _threading
+_SEARCH_LOCK = _threading.Lock()
+SEARCH_USAGE_FILE = Path(__file__).resolve().parents[1] / "data" / "google_search_usage.json"
+
+
+def searches_this_month() -> int:
+    from datetime import datetime, timezone
+    try:
+        data = json.loads(SEARCH_USAGE_FILE.read_text(encoding="utf-8"))
+        return int((data or {}).get(datetime.now(timezone.utc).strftime("%Y-%m")) or 0)
+    except Exception:
+        return 0
+
+
+def _account(model: str, response: Any) -> None:
+    try:
+        from services.gemini_llm_service import _usage_metadata, record_usage
+        record_usage(model, _usage_metadata(response))
+    except Exception:
+        pass
+    try:
+        n = len(GeminiGroundedSearch.executed_queries(response) or [])
+    except Exception:
+        n = 0
+    if n <= 0 or os.getenv("PYTEST_CURRENT_TEST"):
+        return
+    from datetime import datetime, timezone
+    month = datetime.now(timezone.utc).strftime("%Y-%m")
+    with _SEARCH_LOCK:
+        try:
+            data = json.loads(SEARCH_USAGE_FILE.read_text(encoding="utf-8")) if SEARCH_USAGE_FILE.exists() else {}
+            if not isinstance(data, dict):
+                data = {}
+        except Exception:
+            data = {}
+        try:
+            data = {k: v for k, v in data.items() if k == month}
+            data[month] = int(data.get(month) or 0) + n
+            SEARCH_USAGE_FILE.parent.mkdir(parents=True, exist_ok=True)
+            tmp = SEARCH_USAGE_FILE.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data), encoding="utf-8")
+            os.replace(tmp, SEARCH_USAGE_FILE)
+        except Exception:
+            pass
 
 
 class GeminiGroundedSearch:
@@ -190,6 +241,7 @@ class GeminiGroundedSearch:
                 response = future.result(timeout=timeout)
             finally:
                 pool.shutdown(wait=False)
+            _account(self.model_name, response)
         except concurrent.futures.TimeoutError:
             self.failures.append("TimeoutError")
             logger.warning("Grounded search timed out after %.1fs", timeout)
@@ -343,6 +395,7 @@ class GeminiGroundedSearch:
                 response = future.result(timeout=timeout)
             finally:
                 pool.shutdown(wait=False)
+            _account(self.model_name, response)
         except Exception as error:
             self.failures.append(type(error).__name__)
             logger.warning("Grounded answer failed: %s", type(error).__name__)
@@ -379,7 +432,9 @@ class GeminiGroundedSearch:
         pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
         future = pool.submit(self.client.models.generate_content, model=self.model_name, contents=contents, config=config)
         try:
-            return future.result(timeout=timeout)
+            response = future.result(timeout=timeout)
+            _account(self.model_name, response)
+            return response
         finally:
             pool.shutdown(wait=False)
 

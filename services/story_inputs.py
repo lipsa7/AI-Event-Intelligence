@@ -123,8 +123,12 @@ def build(orch: Any, labels: Sequence[str], rows: Sequence[Any], analysis: Seque
         from services import legal_context
         if legal_context.on():
             helper = orch._grounded_helper()
+            own_ids = getattr(orch, "_story_own_ids", None) or set()
+            own_words = " ".join(list(labels) + [_clean(_as_mapping(r).get("text"))[:600] for r in rows
+                                                 if _clean(_as_mapping(r).get("evidence_id")) in own_ids][:20]) \
+                if own_ids else story_words
             ctx = legal_context.build(list(labels), view.get("story_names") or [],
-                                      [_clean(r.get("text")) for r in view.get("filings") or []], story_words,
+                                      [_clean(r.get("text")) for r in view.get("filings") or []], own_words,
                                       getattr(helper, "answer", None) if helper else None,
                                       legal=variant_view.is_legal_story(view),
                                       as_of=max((_clean(_as_mapping(r).get("published_at"))[:10] for r in rows

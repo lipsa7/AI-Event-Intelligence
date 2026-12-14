@@ -31,6 +31,13 @@ MAX_ACTOR_LINES = 6
 _STATUTE = re.compile(
     r"((?:Fla\.|Tex\.|Cal\.|Iowa|Kan\.|Mont\.|Neb\.|Ariz\.|Ark\.|Idaho|W\. ?Va\.|N\.Y\.|Ill\.|Mass\.)[^;:()]{0,40}?"
     r"(?:Code|Stat\.?|Statutes|Act)[^;:()]{0,30}?(?:§+|s\.|ss\.|sec(?:tion)?\.?)\s*[0-9][0-9A-Za-z.\-]*)", re.I)
+# v13.43 (14 Dec stage test): California filings cite their codes without a state prefix ("Business and Professions
+# Code section 17200", "Bus. & Prof. Code, § 17200", "Civil Code section 3479"), so the California complaint gave no
+# statute and the two picked came from another story. These two code names are California's (Louisiana's Civil
+# Code is cited by article, not section), so they are read and given the "Cal." prefix for the search.
+_CA_STATUTE = re.compile(
+    r"\b(Business (?:and|&) Professions Code|Bus\. ?& ?Prof\. ?Code|Civil Code|Civ\. ?Code),?\s*"
+    r"(?:sections?|§§?)\s*([0-9]{3,6}(?:\.[0-9]+)?)", re.I)
 _MONEY = re.compile(r"\$\s?([0-9][0-9,]*(?:\.[0-9]+)?)\s*(thousand|million|billion|k)?", re.I)
 
 
@@ -157,8 +164,13 @@ def parallel_block(recs: Sequence[Mapping[str, Any]]) -> str:
 def statutes_cited(texts: Sequence[str]) -> list[str]:
     out = []
     for text in texts:
-        for match in _STATUTE.finditer(text or ""):
-            cite = _clean(match.group(1)).rstrip(".")
+        found = [(m.start(), _clean(m.group(1)).rstrip(".")) for m in _STATUTE.finditer(text or "")]
+        for m in _CA_STATUTE.finditer(text or ""):
+            if any(abs(m.start() - at) < 12 for at, _ in found):
+                continue   # already read with its "Cal." prefix
+            name = "Bus. & Prof. Code" if m.group(1).casefold().startswith("bus") else "Civ. Code"
+            found.append((m.start(), f"Cal. {name} \u00a7 {m.group(2)}"))
+        for _, cite in sorted(found):
             if cite.casefold() not in {c.casefold() for c in out}:
                 out.append(cite)
     return out[:MAX_STATUTES]

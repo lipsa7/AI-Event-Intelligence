@@ -1817,6 +1817,23 @@ Method this time: each run-level limit and shared helper was traced to every pla
 - **Cost estimate:** a lawsuit's worst case was 2 calls short (page-reader fallback, second statute); now 56 added per story at most, 70 with the base story, which the try_variants default of 70 a story covers.
 - Tests: `tests/test_v13_42_13_limits.py` (6). Full suite: no new failures.
 
+## v13.43 (14 Dec 2026): same quality at lower cost, and fixes from the 14 Dec stage-test log
+
+From the 14 Dec stage test's log (2 stories): 46 Gemini calls. The 8 idea-writing calls on 3.1 Pro took about 88% of the cost (161,000 prompt tokens and 78,000 output and thinking tokens), and none of their prompt was served from cache although each story's 4 calls share their first 15,000-25,000 tokens.
+
+Cost (the model sees the same text; prices from ai.google.dev/pricing, read 14 Dec 2026):
+- **Explicit cache for the shared start of a story's idea-writing calls.** It goes in a Gemini cache once; each call sends only its own task. Cached tokens cost $0.20 per million on 3.1 Pro against $2.00. The cache is deleted after the story (else it expires in 15 minutes). If a cache cannot be made or used, the full prompt is sent. Off with `EVENT_INTELLIGENCE_EXPLICIT_CACHE=0`.
+- **Flex tier, opt-in (`--flex` on try_variants.py and tools/fresh_run.py).** Same models at half price but slower and may be refused. Each Flex request waits at most 60 seconds, then the same request goes on Standard. After 3 such fallbacks in a row Flex is switched off for the run.
+- **What a run cost, per model, in dollars and rupees** (`services/gemini_prices.py`): printed by both run tools and written to `data/run_costs.jsonl`, with cached and Flex tokens priced separately. Grounded-search tokens are now counted, and Google searches are counted per month against the 5,000 free (`data/google_search_usage.json`). `fresh_run --estimate` gives the cost in rupees. Identical requests sent twice in a run are counted.
+
+Fixes found in the same log:
+- **Both "winners" had failed a check, and the output did not say so.** When no idea in a story passes, the one with fewest problems is passed on; its problems and the checks that never ran on it (forecast, pre-mortem, contradiction, predictability) are now printed and labelled.
+- **The second free judge never answered.** qwen/qwen3.8-27b replies were refused by Groq's JSON mode (HTTP 400) and qwen/qwen3-32b no longer exists (404). A refused JSON-mode reply is asked again without JSON mode; the dead model is removed.
+- **Story labels carried page furniture** ("Jon Brodkin – Nov 17, 2026 1:13 pm | 89 Credit: Getty Images | ..."), and the searches are built from labels. Bylines, dates, photo credits, comment counts, repeated headings and trailing outlet names are removed.
+- **The California suit was given two Texas statutes** (from another story's context records; both unsupported, two searches spent), while its own complaint's statutes were missed because California cites "Business and Professions Code section 17200" without "Cal.". Statutes now come from the story's own records, and California's code names are read.
+- **Writers still set deadlines 364 days out** (2 of 7 drafts dropped). The prompt and the repair now give the exact first and last allowed dates.
+- Tests: `tests/test_v13_43_cost.py` (16). Full suite: no new failures.
+
 ## v13.42.15 (14 Dec 2026): call-limit audit across the whole codebase
 
 Every limit was traced to every caller (shared Gemini ceiling, reserves, own-limit stages, the three grounded-search helpers, Exa, Wayback/Jina, CourtListener, Groq). Problems found:

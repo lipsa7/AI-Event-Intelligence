@@ -689,6 +689,17 @@ def _new_run_id() -> str:
     )
 
 
+
+def _run_cost_fields(usage: Mapping[str, Any]) -> dict[str, Any]:
+    """v13.43 (cost): what the run cost, per model, plus the Flex and duplicate-request counts."""
+    try:
+        from services import gemini_prices
+        from services.gemini_llm_service import duplicate_requests, flex_stats
+        return {"by_model": dict(usage or {}), "cost": gemini_prices.run_cost(usage or {}),
+                "flex": flex_stats(), "duplicate_requests": duplicate_requests()}
+    except Exception as error:
+        return {"cost_error": type(error).__name__}
+
 class ResearchOrchestratorService:
 
     def __init__(
@@ -17510,6 +17521,11 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
         self._par_scored = []   # v13.28: judge probabilities this run (rate_next)
         self._run_kept_texts = []   # v13.31: this run's kept candidates (meaning-distance across stories)
         self.__dict__.pop("_semantic_earlier", None)   # v13.31.1: reload earlier insights each run (not the app's first run's)
+        try:   # v13.43: Flex and duplicate-request counts are per run
+            from services.gemini_llm_service import reset_run_counters
+            reset_run_counters()
+        except Exception:
+            pass
         try:   # v13.3: the Exa fallback's per-run cap (services/exa_contents.py) starts again each run
             from services import exa_contents
             exa_contents.reset_run_budget()
@@ -18076,8 +18092,10 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
             group = groups.setdefault(key, {"key": key, "label": "", "event_ids": [], "underlying": set(),
                                             "evidence_ids": [], "actors": set(), "events": []})
             group["events"].append(event)
-            group["label"] = group["label"] or _clean(event.get("strategic_cluster_label") or event.get("title")
-                                                      or event.get("summary"))[:120]
+            if not group["label"]:   # v13.43: page furniture (bylines, photo credits) out of the search words
+                from services.same_story import clean_label as _clean_label
+                group["label"] = _clean_label(_clean(event.get("strategic_cluster_label") or event.get("title")
+                                                     or event.get("summary"))[:200])[:120]
             group["actors"] |= _event_actor_keys(event)
             group["event_ids"].append(event_id)
             group["underlying"].add(_clean(event.get("underlying_event_id")) or event_id)
@@ -18895,6 +18913,13 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
             dropped.remove(best)
             meta = dict(_as_mapping(best.get("metadata")))
             meta["variant_passed_on_with_problems"] = list(meta.get("variant_structure") or [])
+            # v13.43 (14 Dec stage test: both "winners" were passed on this way and showed no label): the checks
+            # after the first failure never ran on it, so say which
+            skipped = [name for name, ran in (("model_predictable", "predictability" in meta),
+                                               ("forecast_diagnostic", bool(meta.get("variant_diagnosticity"))),
+                                               ("premortem", "variant_premortem" in meta),
+                                               ("contradiction", "contradiction_check" in meta)) if not ran]
+            meta["checks_not_run"] = list(dict.fromkeys(list(meta.get("checks_not_run") or []) + skipped))
             best["metadata"] = meta
             downgraded.append(best)
             entry["variant_passed_on_with_problems"] = 1
@@ -19125,6 +19150,10 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
             kept_context = {_clean(c.get("evidence_id")) for c in context
                             if _pd.relevant([{"text": _clean(c.get("text"))}], story_text, corpus)[0]}
             sub_evidence = own + [c for c in context if _clean(c.get("evidence_id")) in kept_context]
+            # v13.43 (14 Dec stage test): context records from another story fed the statute search - the
+            # California suit was given two Texas statutes (both unsupported, two grounded searches spent).
+            # The story's own records are marked so the statute pick reads only them (services/story_inputs.py).
+            self._story_own_ids = {_clean(r.get("evidence_id")) for r in own}
             # v13.35 (services/blind_mode.py): in a blind run the slot never reads a blocked expert site or a
             # record dated after the as-of date.
             from services import blind_mode as _blind
@@ -24767,6 +24796,8 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                         "topic": _clean(state.get("topic")),
                         "logged_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                         "by_path": by_stage, "call_cap": budget, "stopped_at_cap": bool(budget.get("refused")),
+                        # v13.43: per model (cached and Flex tokens kept apart), priced (services/gemini_prices.py)
+                        **_run_cost_fields(usage),
                     }, default=str) + "\n")
             except OSError as error:
                 logger.debug("run cost log not written: %s", error)

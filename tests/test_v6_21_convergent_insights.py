@@ -194,7 +194,8 @@ def test_usage_is_counted_and_logged_once_per_run(caplog):
     line = next(r.getMessage() for r in caplog.records if r.getMessage().startswith("gemini_usage_this_run="))
     logged = json.loads(line.split("=", 1)[1])
     assert logged["models"]["gemini-3.5-flash"] == {"calls": 2, "failed_calls": 0, "prompt_tokens": 1500,
-                                                    "output_tokens": 200, "thinking_tokens": 50}
+                                                    "output_tokens": 200, "thinking_tokens": 50,
+                                                    "cached_tokens": 0}   # v13.43
     assert logged["models"]["gemini-3.1-pro-preview"]["failed_calls"] == 1
     assert logged["total_calls"] == 2 and logged["total_output_tokens"] == 250
     assert gemini.usage_snapshot() == {}                                     # reset for the next run

@@ -24,7 +24,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-VERSION = "v13.42.15"
+VERSION = "v13.43"
 
 
 def main() -> int:
@@ -38,6 +38,9 @@ def main() -> int:
     parser.add_argument("--blind", action="store_true", help="block expert sites and anything after --as-of")
     parser.add_argument("--as-of", default="", help="YYYY-MM-DD: nothing published after it is read")
     parser.add_argument("--summary-json", default="", help="write the stage log and scorecard here (golden sets)")
+    parser.add_argument("--flex", action="store_true",
+                        help="v13.43: Gemini Flex tier - same models at half price, slower; falls back to Standard "
+                             "per request after EVENT_INTELLIGENCE_FLEX_TIMEOUT seconds (default 60)")
     parser.add_argument("--version", default=VERSION, help=f"label saved with each candidate (default {VERSION})")
     args = parser.parse_args()
     # v13.42.8: 70 per slot - a lawsuit slot is about 39 calls typical and up to 68 at worst now (14 of the pre-v13.33
@@ -84,7 +87,10 @@ def main() -> int:
         print(f"BLIND RUN: as of {blind_mode.as_of() or 'no date'}, {len(blind_mode.blocked_sites())} blocked sites; "
               f"removed {dropped.get('blocked_site', 0)} from blocked sites and {dropped.get('after_as_of', 0)} dated "
               f"after the as-of date; {dropped.get('undated_kept', 0)} undated records kept.")
+    if args.flex:
+        os.environ["EVENT_INTELLIGENCE_GEMINI_FLEX"] = "1"
     gemini.usage_snapshot(reset=True)
+    gemini.reset_run_counters()   # v13.43
     gemini.set_call_budget(args.max_calls)
     log: dict = {"exploration": {"combinations": []}}
     try:
@@ -184,6 +190,9 @@ def main() -> int:
                 # (the rival view of 23 Nov was cut at 600 characters and filled in by hand).
                 print(f"  WINNER ({len(text.split())} words):", text)
                 # v13.42.14: labels that say what this idea was NOT checked on or built without
+                if meta.get("variant_passed_on_with_problems"):   # v13.43: say a "winner" failed checks
+                    print("    FAILED CHECKS (no idea in this story passed; this one failed fewest):",
+                          meta["variant_passed_on_with_problems"])
                 if meta.get("checks_not_run") or meta.get("inputs_not_read"):
                     print("    LABELS: checks not run", meta.get("checks_not_run") or [], "| inputs not read",
                           meta.get("inputs_not_read") or [])
@@ -256,6 +265,17 @@ def main() -> int:
     except Exception:
         pass
     print(f"\nGemini API attempts used by this test: {used} of at most {args.max_calls}")
+    try:   # v13.43: what the test cost, per model, from the token counts and the listed prices
+        from services import gemini_prices, grounded_search
+        for line in gemini_prices.lines(gemini.usage_snapshot(), grounded_search.searches_this_month()):
+            print(line)
+        flex = gemini.flex_stats()
+        if flex["served"] or flex["fell_back"]:
+            print(f"Flex: {flex['served']} served at half price, {flex['fell_back']} fell back to Standard "
+                  f"({flex['wait_seconds']:.0f} s waited){'; switched off after 3 in a row' if flex['off'] else ''}")
+        print(f"Identical requests sent twice: {gemini.duplicate_requests()}")
+    except Exception as error:
+        print(f"(cost not computed: {type(error).__name__})")
     try:   # v13.42.14: the free judges' daily allowance (Groq, 200,000 tokens a day per model)
         from services import outside_judge
         today = outside_judge.usage_today()

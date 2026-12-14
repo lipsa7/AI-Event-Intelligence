@@ -89,6 +89,39 @@ def per_story_new_calls() -> dict[str, tuple[int, int]]:
             for kind, extra in rows.items()}
 
 
+def _cost_rows() -> list[dict]:
+    path = ROOT / "data" / "run_costs.jsonl"
+    rows = []
+    for line in (path.read_text(encoding="utf-8").splitlines() if path.exists() else []):
+        try:
+            rows.append(json.loads(line))
+        except ValueError:
+            continue
+    return rows
+
+
+def rupees_per_call() -> tuple[float, float, str]:
+    """v13.43: (low, high, basis) rupees per Gemini attempt. From the latest priced run when one is logged
+    (its real model mix and cache share); before that, all-Flash to all-Pro at the logged runs' tokens per call."""
+    from services import gemini_prices
+    rate = gemini_prices.usd_inr()
+    for row in reversed(_cost_rows()):
+        cost, budget = row.get("cost") or {}, row.get("call_cap") or {}
+        calls = int(budget.get("used") or 0) or sum(int((v or {}).get("attempts") or 0)
+                                                    for v in (row.get("by_path") or {}).values())
+        if cost.get("usd") and calls:
+            each = float(cost["usd"]) * rate / calls
+            return each, each, f"run {row.get('run_id')}'s model mix"
+    runs = past_runs()
+    prompt = sum(r["prompt_tokens"] for r in runs)
+    out = sum(r["output_tokens"] for r in runs)
+    calls = sum(r["attempts"] for r in runs) or 1
+    row = {"prompt_tokens": prompt / calls, "output_tokens": out / calls}
+    return (gemini_prices.cost_usd("gemini-3.8-flash", row) * rate,
+            gemini_prices.cost_usd("gemini-3.1-pro-preview", row) * rate,
+            "no priced run yet: every call on 3.8 Flash to every call on 3.1 Pro")
+
+
 def past_runs() -> list[dict]:
     path = ROOT / "data" / "run_costs.jsonl"
     if not path.exists():
@@ -158,6 +191,13 @@ def estimate(stories: int) -> int:
     print(f"Suggested ceiling: --max-calls {ceiling}. Stages outside the ceiling get their own limits: "
           + ", ".join(f"{k} {v}" for k, v in own.items())
           + f". True maximum for the run: {ceiling + sum(own.values())} Gemini attempts.")
+    try:   # v13.43: in rupees
+        lo, hi, basis = rupees_per_call()
+        total = ceiling + sum(own.values())
+        print(f"Cost at most: Rs {lo * total:,.0f}" + (f" to Rs {hi * total:,.0f}" if hi > lo else "")
+              + f" ({basis}; --flex: up to half, for the calls Flex serves)")
+    except Exception:
+        pass
     # v13.42.13: the free outside judges (Groq) have their own daily token allowance per model. When it runs out
     # the meaning checks are skipped and the ideas carry "checks_not_run" - so show what is left today.
     from services import outside_judge
@@ -168,9 +208,11 @@ def estimate(stories: int) -> int:
     return 0
 
 
-def run(topic: str, max_calls: int, blind: bool, as_of: str, stories: int = 0) -> int:
+def run(topic: str, max_calls: int, blind: bool, as_of: str, stories: int = 0, flex: bool = False) -> int:
     for key, value in CAPS.items():
         os.environ.setdefault(key, value)
+    if flex:   # v13.43: same models at half price, slower (services/gemini_llm_service.flex_wanted)
+        os.environ["EVENT_INTELLIGENCE_GEMINI_FLEX"] = "1"
     if stories:   # v13.42.15 (call-limit audit): --stories was used by the estimate only; the run kept 12
         os.environ["EVENT_INTELLIGENCE_INSIGHT_EXPLORATION"] = str(min(15, stories))   # the app allows 15
     os.environ["EVENT_INTELLIGENCE_MAX_GEMINI_CALLS"] = str(max_calls)
@@ -230,6 +272,18 @@ def run(topic: str, max_calls: int, blind: bool, as_of: str, stories: int = 0) -
         pass
     # v13.42.15 (call-limit audit): the hint said --max-calls 200 for 8 slots - 25 a slot against try_variants'
     # own 70 a slot (a lawsuit slot can use 70), so slots 3 to 8 were refused. try_variants' default is used now.
+    try:   # v13.43: what the run cost (the orchestrator writes it to data/run_costs.jsonl)
+        from services import gemini_prices, grounded_search
+        row = next((r for r in reversed(_cost_rows()) if r.get("run_id") == report.get("run_id")), None)
+        if row and row.get("by_model"):
+            print()
+            for line in gemini_prices.lines(row["by_model"], grounded_search.searches_this_month()):
+                print(line)
+            flex = row.get("flex") or {}
+            if flex.get("served") or flex.get("fell_back"):
+                print(f"Flex: {flex.get('served')} served at half price, {flex.get('fell_back')} fell back to Standard")
+    except Exception:
+        pass
     print(f"\nNext: python try_variants.py {report.get('run_id')} --slots 8   (re-test generation on these stories "
           "without new retrieval; up to 70 Gemini calls a slot)")
     return 0
@@ -243,13 +297,14 @@ def main() -> int:
     parser.add_argument("--max-calls", type=int, default=0, help="hard ceiling on Gemini calls (required to run)")
     parser.add_argument("--blind", action="store_true")
     parser.add_argument("--as-of", default="")
+    parser.add_argument("--flex", action="store_true", help="Gemini Flex tier: same models, half price, slower")
     args = parser.parse_args()
     if args.estimate or not args.max_calls:
         if not args.max_calls and not args.estimate:
             print("No --max-calls given, so only the estimate is shown.\n")
         return estimate(args.stories)
     stories = args.stories if args.stories != int(CAPS["EVENT_INTELLIGENCE_INSIGHT_EXPLORATION"]) else 0
-    return run(args.topic, args.max_calls, args.blind, args.as_of, stories)
+    return run(args.topic, args.max_calls, args.blind, args.as_of, stories, args.flex)
 
 
 if __name__ == "__main__":

@@ -5418,6 +5418,7 @@ class StrategicInferenceAgent:
         contracts = self._lens_contract_sections(full_prompt)
         merged: Dict[str, Any] = {"analysis_summary": "", "connections": [], "candidate_insights": [],
                                   "what_to_watch": [], "critical_unknowns": [], "_lens_calls": []}
+        shared_cache_key = ""   # v13.43
         for lens in lenses:
             name = _clean(lens.get("name")) or "lens"
             # v13.32 (research report of 23 Nov, free-tier priorities): the part every lens call of a story shares
@@ -5445,6 +5446,16 @@ class StrategicInferenceAgent:
             )
             prompt = quote_first.apply_to_prompt(prompt)
             entry = {"lens": name, "prompt_characters": len(prompt)}
+            # v13.43 (cost, same quality): the start every lens call of this story shares goes in an explicit
+            # Gemini cache once; each lens call then sends only its task (services/gemini_llm_service.share_prefix).
+            # The story's cache is deleted after its lens calls (else it expires after 15 minutes).
+            marker_at = prompt.find("\n\nTASK: ONE candidate")
+            if marker_at > 0 and not shared_cache_key:
+                try:
+                    from services.gemini_llm_service import share_prefix
+                    shared_cache_key = share_prefix(prompt[:marker_at])
+                except Exception:
+                    shared_cache_key = ""
             try:
                 if os.getenv("EVENT_INTELLIGENCE_TWO_STEP", "0").strip().casefold() in {"1", "true", "yes"}:
                     # v13.37 (research report of 6 Dec, section 1a: format constraints can hurt reasoning - the
@@ -5495,6 +5506,12 @@ class StrategicInferenceAgent:
             merged["connections"] += [c for c in result.get("connections") or [] if isinstance(c, Mapping)]
             merged["what_to_watch"] += [w for w in result.get("what_to_watch") or [] if isinstance(w, Mapping)]
             merged["critical_unknowns"] += [u for u in result.get("critical_unknowns") or [] if _clean(u)]
+        if shared_cache_key:   # v13.43: storage is billed until the cache is deleted
+            try:
+                from services.gemini_llm_service import release_prefix
+                release_prefix(shared_cache_key)
+            except Exception:
+                pass
         self.last_lens_calls = list(merged["_lens_calls"])
         return merged
 
