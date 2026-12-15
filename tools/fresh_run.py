@@ -91,10 +91,20 @@ def per_story_new_calls() -> dict[str, tuple[int, int]]:
     n = forecast_card.samples()
     cards_typical = _S.VARIANT_KEEP * (-(-n // 3) + 1) if cards_on else 0
     cards_worst = _S.VARIANT_KEEP * (n + 1) if cards_on else 0
+    # v13.47 (review of v13.46): every consensus angle is now searched consensus_repeats() times - the extra
+    # searches are new calls for all seven angles (the estimate counted only the first round)
+    expert_angles += len(_S.CONSENSUS_ANGLES) * (_S.consensus_repeats() - 1)
     always_typical = timeline + expert_angles + cards_typical
     always_worst = timeline + expert_angles + cards_worst + 1   # v13.42.6: one retry when the consensus comes back empty
     always_typical += 1   # v13.44: the evolution rewrite of the story's winner (one Gemini call)
     always_worst += 1
+    # v13.46 (services/grounded_rows.py): a second, no-search call when a grounded answer's rows do not line up
+    # with Google's segments - at worst once per row-asking answer: timeline (2), parallel cases, statutes, actors,
+    # same-remedy status lookups, law-status lookups; typically two of them
+    second_pass_worst = timeline + 1 + legal_context.MAX_STATUTES + 1 + _remedy_tracker.MAX_STATUS_LOOKUPS \
+        + _authority_status.MAX_LOOKUPS
+    always_typical += 2
+    always_worst += second_pass_worst
     return {kind: (extra[0] + 2 + lenses * repairs_typical + min(2, probes) + always_typical,
                    extra[1] + clause_findings.MAX_CLAUSES + lenses * repairs_worst + probes + always_worst)
             for kind, extra in rows.items()}
@@ -213,9 +223,15 @@ def estimate(stories: int) -> int:
     # the meaning checks are skipped and the ideas carry "checks_not_run" - so show what is left today.
     from services import outside_judge
     used = outside_judge.usage_today()
+    tokens = {m: n for m, n in used.items() if not m.endswith(outside_judge.REQUESTS_SUFFIX)}
+    requests = {m[:-len(outside_judge.REQUESTS_SUFFIX)]: n for m, n in used.items()
+                if m.endswith(outside_judge.REQUESTS_SUFFIX)}
     print(f"\nFree judges (Groq, {outside_judge.GROQ_DAILY_TOKENS:,} tokens a day per model, counted here per UTC day): "
-          + (", ".join(f"{m} {n:,} used" for m, n in sorted(used.items())) if used else "nothing used today")
+          + (", ".join(f"{m} {n:,} tokens used" for m, n in sorted(tokens.items())) if tokens else "nothing used today")
           + ". After a run, data/groq_usage.json shows how many tokens it took.")
+    if requests:   # v13.46: Groq also caps REQUESTS a day per model (1,000; reported to drop to 100 from 14 Dec 2026)
+        print("Groq requests used today: " + ", ".join(f"{m} {n:,}" for m, n in sorted(requests.items()))
+              + " - check your limit on console.groq.com (Settings > Limits).")
     return 0
 
 

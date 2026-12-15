@@ -27,7 +27,9 @@ VERSION = "procedure-sheet-v3"   # v13.39: eight entries for regulation, merger,
 # 90 FR 58499), the rest against the rule texts cited. The Florida line was corrected (the AG need not show
 # irreparable harm, an inadequate remedy or the public interest) and a 2026 Section 230 ruling added.
 # It is still not a lawyer's review: how a court applies a test to a new case is judgement, not a rule text.
-REVIEWED = "rules checked 7 Dec 2026 against court decisions and official texts; not a lawyer's review"
+REVIEWED = ("rules checked 7 Dec 2026 against court decisions and official texts; Garcia settlement added 14 Dec 2026 "
+            "(court's order of dismissal on settlement, M.D. Fla. No. 6:24-cv-01903); Bouck appeal and the adopted AI Act "
+            "omnibus added 15 Dec 2026; not a lawyer's review")
 
 ENTRIES: tuple[dict[str, Any], ...] = (
     {"id": "FL-TEMP-INJUNCTION",
@@ -88,10 +90,12 @@ ENTRIES: tuple[dict[str, Any], ...] = (
          "against it (Nebraska Press Ass'n v. Stuart, 427 U.S. 539 (1976)); false or misleading commercial speech "
          "has no such protection and can be enjoined.",
          "Whether a chatbot's output is protected speech is unsettled: in Garcia v. Character Technologies "
-         "(M.D. Fla. 2025) the judge declined, at the motion-to-dismiss stage, to hold that it is.",
+         "(M.D. Fla. 2025) the judge declined, at the motion-to-dismiss stage, to hold that it is. The case "
+         "settled (notice of resolution 7 Jan 2026; dismissed on settlement), so no appeals court will review that "
+         "ruling - it stays a single trial-court decision.",
          "So an order aimed at deceptive claims ABOUT a product stands on firmer ground than one controlling what "
          "the product itself says (for example a ban on first-person language)."),
-     "sources": ("Nebraska Press Ass'n v. Stuart (1976)", "Garcia v. Character Technologies (M.D. Fla. 2025)")},
+     "sources": ("Nebraska Press Ass'n v. Stuart (1976)", "Garcia v. Character Technologies (M.D. Fla. 2025; settled Jan 2026, M.D. Fla. No. 6:24-cv-01903)")},
     # v13.34 doctrine entries (expert comparison of 6 Dec: Platformer and The Next Web reached their points by
     # knowing which defence falls away for AI-written text and which route goes around it).
     {"id": "US-SECTION-230",
@@ -105,7 +109,9 @@ ENTRIES: tuple[dict[str, Any], ...] = (
          "expected to fit poorly; no appeals court has settled the question for generative AI output, and a district "
          "court refused the shield where a platform's own generative AI allegedly wrote the content (Bouck v. Meta "
          "Platforms, N.D. Cal. 24 Mar 2026, at the motion-to-dismiss stage; the case was later dismissed on other "
-         "grounds, as preempted by federal securities law, June 2026 - Eric Goldman's Technology & Marketing Law Blog).",
+         "grounds, as preempted by federal securities law, June 2026 - Eric Goldman's Technology & Marketing Law Blog; "
+         "the plaintiffs appealed to the Ninth Circuit, No. 26-4429, filed 13 Jul 2026, so the Section 230 ruling may "
+         "still be reviewed).",
          "In the social media addiction litigation, courts let claims about a platform's own DESIGN (features, "
          "defaults, age checks) go forward while barring claims about third-party content - the route most AI "
          "suits now follow."),
@@ -120,7 +126,8 @@ ENTRIES: tuple[dict[str, Any], ...] = (
          "proving the maker intended harm; it applies to 'products', and whether software or a chatbot is a product "
          "is unsettled.",
          "In Garcia v. Character Technologies (M.D. Fla. 2025) the judge let product-liability claims against a "
-         "chatbot app proceed past the motion to dismiss - an early-stage ruling, not a finding of liability.",
+         "chatbot app proceed past the motion to dismiss - an early-stage ruling, not a finding of liability; the "
+         "case settled in January 2026, so the ruling was never tested on appeal.",
          "If chatbots are treated as products, a company's own safety warnings and known failure reports become "
          "central evidence of what it knew."),
      "sources": ("Garcia v. Character Technologies (M.D. Fla. 2025)",)},
@@ -163,7 +170,12 @@ ENTRIES: tuple[dict[str, Any], ...] = (
          "A postponement is itself legislation: until it is adopted and published, the original dates still apply, "
          "so duties can technically apply while a delay is being debated (research report of 7 Dec, Timelex).",
          "Duties that an amending act does not name stay on their original dates (Jones Walker on the AI Act "
-         "omnibus: most Article 50 transparency duties stayed on 2 Aug 2026)."),
+         "omnibus: most Article 50 transparency duties stayed on 2 Aug 2026).",
+         "The AI Act omnibus was adopted (Council 29 Jun 2026, Official Journal 24 Jul 2026, in force 27 Jul 2026): "
+         "stand-alone high-risk (Annex III) duties move to 2 Dec 2027 and high-risk AI in regulated products (Annex I) to "
+         "2 Aug 2028; Article 50 applies from 2 Aug 2026, except that the Article 50(2) marking of AI-generated content "
+         "has until 2 Dec 2026 for systems placed on the market before 2 Aug 2026 (Cooley, Orrick, Ropes & Gray, Jul-Aug "
+         "2026)."),
      "sources": ("EUR-Lex", "Regulation (EU) 2024/1689 (AI Act)")},
     {"id": "US-EXECUTIVE-ACTION-AUTHORITY",
      "triggers": (("executive order", "grant condition", "funding condition", "preempt", "licence condition", "policy statement",

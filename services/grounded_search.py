@@ -299,7 +299,15 @@ class GeminiGroundedSearch:
                 indices = [int(i) for i in (get(support, "grounding_chunk_indices", "groundingChunkIndices") or [])
                            if str(i).isdigit()]
                 if text and indices:
-                    out.append({"text": text, "chunks": indices})
+                    # v13.46 (services/grounded_rows.py): where the segment sits in the answer (UTF-8 byte offsets,
+                    # Gemini groundingSupports.segment.startIndex/endIndex), so rows are matched by position
+                    start = get(segment, "start_index", "startIndex") if segment is not None else None
+                    end = get(segment, "end_index", "endIndex") if segment is not None else None
+                    entry = {"text": text, "chunks": indices}
+                    if isinstance(end, int):
+                        entry["start_byte"] = int(start) if isinstance(start, int) else 0
+                        entry["end_byte"] = int(end)
+                    out.append(entry)
         return out
 
     @classmethod
@@ -405,8 +413,10 @@ class GeminiGroundedSearch:
         for support in self.supports(response):
             sources = [chunk_list[i] for i in support["chunks"] if 0 <= i < len(chunk_list) and chunk_list[i]["url"]]
             if sources:
-                supported.append({"text": support["text"], "sources": sources})
+                supported.append(dict({"text": support["text"], "sources": sources},
+                                      **{k: support[k] for k in ("start_byte", "end_byte") if k in support}))
         out = {"text": self.answer_text(response), "supported": supported, "links": self.links(response),
+               "prompt": prompt,   # v13.46: the request, for the second pass of services/grounded_rows.py
                "status": "ok"}
         try:   # v13.35: a blind run never sees a line whose only sources are blocked
             from services import blind_mode

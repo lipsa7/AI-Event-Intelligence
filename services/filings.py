@@ -505,6 +505,11 @@ def build(labels: Sequence[str], rows: Sequence[Mapping[str, Any]], analysis: Se
     if answer is not None:
         try:
             result = answer(search_prompt(labels))
+            # v13.46 (run of 14 Dec: the Texas petition search found 0 candidates with no error): what Google
+            # returned, so the receipt shows whether it searched at all
+            receipt["search_answer"] = {"status": _clean(result.get("status")) or "ok",
+                                        "links": len(result.get("links") or []),
+                                        "characters": len(_clean(result.get("text")))}
             found = [dict(link, _grounded=True) for link in result.get("links") or []]
             found += [{"url": u, "title": ""} for u in re.findall(r"https?://[^\s|)\]]+", _clean(result.get("text")))
                       if looks_like_filing(u)]

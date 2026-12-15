@@ -74,7 +74,10 @@ def test_tournament_judges_both_orders_and_ranks_by_wins():
     ranked = variant_view.tournament(items, {"consensus": "c"}, ask)
     assert [r["insight"].split()[0] for r in ranked] == ["strong", "middle", "weak"]
     assert len(asked) == 6                       # 3 pairs x 2 orders
-    assert ranked[0]["metadata"]["variant_tournament"] == {"wins": 4.0, "rank": 1, "of": 3}
+    # v13.46: plus the Bradley-Terry strength, its 90% range and the ranks it is tied with
+    t = ranked[0]["metadata"]["variant_tournament"]
+    assert {k: t[k] for k in ("wins", "rank", "of")} == {"wins": 4.0, "rank": 1, "of": 3}
+    assert t["strength"] > 0.5 and t["range_90"][0] <= t["strength"] <= t["range_90"][1]
 
 
 def test_orchestrator_select_drops_uncheckable_and_keeps_the_winner(monkeypatch):

@@ -200,7 +200,7 @@ def test_shared_start_goes_in_an_explicit_cache_once(monkeypatch):
     assert key
     for lens in ("one", "two", "three"):
         service.ask(shared + f"\n\nTASK: ONE candidate insight through the {lens} lens", system_prompt="SYS")
-    assert len(caches.made) == 1 and caches.made[0]["system"] == "SYS"     # one cache for the story
+    assert len(caches.made) == 1 and caches.made[0]["system"].startswith("SYS")     # one cache for the story
     assert all(s["cached"] == "cachedContents/1" and s["system"] is None for s in sent)
     assert sent[0]["contents"].startswith("\n\nTASK: ONE candidate") and len(sent[0]["contents"]) < 100
     assert g.cache_stats() == {"created": 1, "used": 3, "failed": 0}
@@ -216,12 +216,12 @@ def test_cache_failures_send_the_full_prompt(monkeypatch):
     shared = "EVIDENCE " * 3000
     key = g.share_prefix(shared)
     service.ask(shared + "\n\nTASK: x", system_prompt="SYS")
-    assert sent[-1]["cached"] is None and sent[-1]["contents"] == shared + "\n\nTASK: x" and sent[-1]["system"] == "SYS"
+    assert sent[-1]["cached"] is None and sent[-1]["contents"] == shared + "\n\nTASK: x" and sent[-1]["system"].startswith("SYS")
     g.release_prefix(key)
     service, sent, _ = _fake_service(monkeypatch, fail_cached=True)
     key = g.share_prefix(shared)
     service.ask(shared + "\n\nTASK: y", system_prompt="SYS")
-    assert sent[-1]["cached"] is None and sent[-1]["contents"] == shared + "\n\nTASK: y" and sent[-1]["system"] == "SYS"
+    assert sent[-1]["cached"] is None and sent[-1]["contents"] == shared + "\n\nTASK: y" and sent[-1]["system"].startswith("SYS")
     g.release_prefix(key)
 
 

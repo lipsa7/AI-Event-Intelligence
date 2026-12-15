@@ -57,7 +57,9 @@ def test_wider_consensus_search_uses_five_angles(monkeypatch):
     service._consensus_search_helper = Helper()
     found = service._analysis_search(["California sued OpenAI - Ars Technica"])
     # v13.32.2: seven angles (+ law-firm and policy analysis)
-    assert len(queries) == len(S.CONSENSUS_ANGLES) == 7 and {r["angle"] for r in found} == {a for a, _ in S.CONSENSUS_ANGLES}
+    # v13.46: each angle searched S.consensus_repeats() times (default 2), the repeat reworded
+    assert len(S.CONSENSUS_ANGLES) == 7 and len(queries) == 7 * S.consensus_repeats()
+    assert {r["angle"] for r in found} == {a for a, _ in S.CONSENSUS_ANGLES}
     assert any("Polymarket" in q for q in queries)
 
 

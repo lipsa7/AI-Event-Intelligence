@@ -163,7 +163,12 @@ def build(orch: Any, labels: Sequence[str], rows: Sequence[Any], analysis: Seque
         # v13.44 bug check: only legal stories get related cases - any OpenAI story (a launch, a funding round)
         # matched the defendant and got the lawsuits added to its evidence
         if remedy_tracker.on() and variant_view.is_legal_story(view):
-            remedy_rows = remedy_tracker.match(own_text)
+            # v13.46: the hand-checked seed rows plus the related cases FOUND in this run by the parallel-case
+            # search, so any story gets a tracker, not only the ones typed into config/remedy_clusters.json
+            names = list(view.get("story_names") or [])
+            found = remedy_tracker.from_parallel(view.get("parallel_rows") or [], own_text, as_of,
+                                                 defendant=names[0] if names else "")
+            remedy_rows = remedy_tracker.merge(remedy_tracker.match(own_text), found)
             if cutoff:   # a blind run never sees a case filed, or a stage reported, after its as-of date
                 remedy_rows = [r if _clean(r.get("stage_as_of"))[:10] <= cutoff else
                                dict(r, stage=f"stage after filing not known as of {cutoff}", stage_as_of=cutoff)
@@ -184,6 +189,10 @@ def build(orch: Any, labels: Sequence[str], rows: Sequence[Any], analysis: Seque
             seeded = " ".join(_clean(a.get("authority")) for a in auths).casefold()
             cites = [c for c in (_as_mapping(view.get("legal_context_receipt")).get("statutes_cited") or [])
                      if _clean(c).casefold() not in seeded]
+            # v13.46: plus the court rulings the story's records and procedure entries rely on
+            cites += [c for c in authority_status.rulings_cited(   # rulings the rules lean on first, then the news
+                [_clean(r.get("text")) for r in view.get("procedure") or []] + [own_text])
+                if _clean(c).casefold() not in seeded and c not in cites]
             recs, unsettled, receipt = authority_status.lookups(cites, answer, as_of)
             extra_records += recs
             view["authorities"] = auths + unsettled

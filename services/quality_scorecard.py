@@ -145,6 +145,14 @@ def run_scorecard(gate_log: Mapping[str, Any], report: Mapping[str, Any] | None 
         "share_meeting_every_item": round(sum(1 for r in rows if r.get("all_met")) / len(rows), 3) if rows else None,
         "item_pass_rates": {item: (round(sum(1 for r in rows if r.get(item) == 1) / n, 2) if
                                    (n := sum(1 for r in rows if r.get(item) is not None)) else None) for item in ITEMS},
+        # v13.46 (research of 13 Dec, Kasparro item 3): a 95% range for each pass rate (Wilson interval,
+        # services/eval_stats.py) - with 8-12 candidates a run the range is wide, so a change between runs that
+        # stays inside it can be noise
+        "item_pass_ranges": {item: ([round(v, 2) for v in eval_stats_wilson(
+                                        sum(1 for r in rows if r.get(item) == 1), n)], n) if
+                                    (n := sum(1 for r in rows if r.get(item) is not None)) else None for item in ITEMS},
+        "every_item_range": ([round(v, 2) for v in eval_stats_wilson(sum(1 for r in rows if r.get("all_met")), len(rows))]
+                             if rows else None),
         "most_failed_items": dict(failing.most_common(4)),
         "original_insights_released": len(originals),
         # every candidate that reached the claim-support check (main pass and story slots), and how many passed
@@ -209,12 +217,25 @@ def by_story_type(combos: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, An
     return out
 
 
+def eval_stats_wilson(successes: int, n: int) -> tuple[float, float]:
+    from services import eval_stats
+    return eval_stats.wilson(successes, n)
+
+
 def lines(card: Mapping[str, Any]) -> list[str]:
     if not card or not card.get("candidates"):
         return ["Quality scorecard: no scored candidates in this run."]
-    rates = ", ".join(f"{k} {v:.0%}" for k, v in _m(card.get("item_pass_rates")).items() if v is not None)
+    ranges = _m(card.get("item_pass_ranges"))
+
+    def with_range(k: str, v: float) -> str:   # v13.46: the 95% range beside each rate
+        r = ranges.get(k)
+        return f"{k} {v:.0%}" + (f" ({r[0][0]:.0%}-{r[0][1]:.0%}, n={r[1]})" if r else "")
+    rates = ", ".join(with_range(k, v) for k, v in _m(card.get("item_pass_rates")).items() if v is not None)
     return [f"Quality: {card['candidates']} candidates, mean rubric {card['mean_rubric_score']}, "
-            f"{card['share_meeting_every_item']:.0%} meet every item, {card['original_insights_released']} original "
+            f"{card['share_meeting_every_item']:.0%} meet every item"
+            + (f" (95% range {card['every_item_range'][0]:.0%}-{card['every_item_range'][1]:.0%})"
+               if card.get("every_item_range") else "")
+            + f", {card['original_insights_released']} original "
             f"insight(s) released, claim check passed {card.get('claim_check', 'n/a')}",
             f"Quality items passed: {rates}",
             f"Quality inputs per story: {card.get('computed_facts_per_story')} computed facts, "

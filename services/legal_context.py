@@ -54,14 +54,13 @@ def _story(labels: Sequence[str]) -> str:
 
 
 def _grounded_lines(answer: Mapping[str, Any], prefix: str) -> list[tuple[list[str], list[dict[str, str]]]]:
+    # v13.46: rows matched to Google's grounding by position, with a second no-search pass when none match
+    # (services/grounded_rows.py) - on 14 Dec every row was dropped by the text-only match
+    from services import grounded_rows
     out = []
-    supported = list(answer.get("supported") or [])
-    for raw in str(answer.get("text") or "").splitlines():
-        line = raw.strip().lstrip("-* ").strip()
-        if not line.upper().startswith(prefix + " |") and not line.upper().startswith(prefix + "|"):
-            continue
+    for line, sources in grounded_rows.backed_lines(answer, prefix):
+        line = line.strip().lstrip("-* ").strip()
         cells = [_clean(c) for c in line.split("|")[1:]]
-        sources = _sources_for(line, supported)
         if cells and sources:
             out.append((cells, sources))
     return out
@@ -259,6 +258,8 @@ def build(labels: Sequence[str], names: Sequence[str], filing_texts: Sequence[st
         if not legal:
             raise _Skip()
         rows = parse_parallel(answer(parallel_prompt(labels)))
+        from services import grounded_rows as _gr
+        receipt["parallel_answer"] = dict(_gr.LAST.get("CASE") or {})   # v13.46: why 0 rows, when it is
         diffs = differences(rows)
         out["parallel"] = parallel_records(rows, diffs)
         out["parallel_rows"] = rows
@@ -278,6 +279,8 @@ def build(labels: Sequence[str], names: Sequence[str], filing_texts: Sequence[st
     receipt["statute_lines"] = len(out["statutes"])
     try:
         out["actors"] = actor_records(answer(actor_prompt(labels, names)))
+        from services import grounded_rows as _gr
+        receipt["actor_answer"] = dict(_gr.LAST.get("CONTEXT") or {})   # v13.46
         receipt["actor_lines"] = len(out["actors"])
     except Exception as error:
         receipt["actors"] = "failed:" + type(error).__name__

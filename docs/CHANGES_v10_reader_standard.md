@@ -1579,6 +1579,24 @@ Bugs fixed:
 - Federal Register text pages served inside HTML are stripped to text.
 - Tests: 12 more (39 in the file); one v13.39 test updated to the new primary rule. Full suite: no new failures.
 
+## v13.47 (15 Dec 2026): show only the strong ideas; review of v13.45-v13.46.1
+
+Built on v13.45-v13.46.1 (the other session's package), after reviewing it against the owner's latest rule and running the full suite.
+
+**What went wrong**
+- **v13.45 showed every idea.** The owner's later rule (14 Dec) was the opposite: "dont show every idea. if you get a 6 and a 5, show only these. no need to show a 4", and never hide a 6 to show a 4. The run's printed list held every idea up to 60, and each story's shown slots still preferred ideas that passed every check over a better idea a check had dropped.
+- **Two quality numbers on different scales were compared.** The idea list compared an earlier idea's rating (6/10 became 0.6) with the ranking model's probability of "good" (7+), which is a different scale. A 6/10 idea counts as "not good" on the second scale.
+- **Neither learned ranking beats guessing yet.** Measured on the 94 ratings on 15 Dec: the logistic model scored AUC 0.585, with accuracy 0.638 against 0.649 for always guessing the commoner rating; the nearest-neighbour score agreed 0.606 against 0.628. A ranking that does no better than guessing should not decide what is shown.
+- **The cost estimate missed the repeated "already said" searches.** v13.46 searches every angle twice, but the estimate, and so try_variants' per-story allowance, counted only the first round, 7 calls a story short.
+- **Two cache tests failed in the full suite** after v13.46 added the untrusted-data note to every system prompt; the tests compared the system prompt exactly.
+
+**What changed**
+- `services/quality_rank.py`: every idea scored 0-10 with its basis: **rating** (a reviewed earlier idea), **learned + checks** (once the learned part beats guessing on held-out ratings), or **checks** (the rubric, which measures completeness, not quality). Open problems lower the score; a truth failure (quote, number or record not in the sources) is never first while another idea exists.
+- **What is shown:** once quality can be estimated, ideas at or above the floor (5/10, `EVENT_INTELLIGENCE_SHOW_FLOOR`). Until then, the top 2 by checks (`EVENT_INTELLIGENCE_SHOW_MAX`) plus any earlier idea rated at or above the floor. Always at least one. This applies per story (all drafts compete, dropped ones included, plus the best earlier idea), to the run's released insights, and to the printed idea list. The full list is still saved for rating in `data/idea_lists/latest.json`. A checks number is printed as "how complete it is, NOT its quality".
+- `tools/fresh_run.py`: the extra consensus search rounds are counted.
+- `CLAUDE.md`: requirement 1 rewritten to the owner's latest rule; no completeness score shown as quality; the learned ranking used only once it beats guessing.
+- Tests: `tests/test_v13_47_show_rule.py` (7); the two cache tests updated. Full suite: no new failures.
+
 ## v13.40 (7 Dec 2026): more insights per run - repair instead of drop, and a fresh run sized for about 7
 
 Evidence (the app's own log of the last measured run, 23 Nov): 2 stories explored, 8 candidates, 2 kept. Drops: first sentence over 25 words (5 of 8 failed "concise"), the overlooked fact already used by the consensus (3), a past case not in the library (2), a forecast 403 days out against the 180-day window, a routine scheduled event, no number, unconnected chain links, a near-copy. Several are mechanical: they say nothing against the idea.
@@ -1890,3 +1908,48 @@ Every limit was traced to every caller (shared Gemini ceiling, reserves, own-lim
 - **Labels now shown in the test output.** try_variants prints a LABELS line under each winner (`checks_not_run`, `inputs_not_read`) and the day's Groq token use at the end; before, the labels existed only in the stored metadata.
 - **`.gitignore`:** `data/groq_usage.json` (and its temporary file) excluded, with v13.38's `data/filings_cache/`.
 - Tests: 4 more in `tests/test_v13_42_13_limits.py` (10). Full suite: no new failures.
+
+
+## v13.45 - the owner's five standing requirements built in full; no leftovers between stories
+
+**What went wrong**
+The owner asked several times for: every idea shown in one ranked list; order by quality, not by fewest problems; a ranking that learns from ratings and reports its agreement; a rating loop after every run; and the best earlier idea kept until beaten. Each was built only in part: drafts were shown per story in a separate section; when every idea of a story failed, the one with the FEWEST problems went on (`min(... len(problems))`); the model trained on the ratings (`par_calibration`) only decided whether a judge could hold ideas back, and its agreement showed only when a tool was run by hand; rating needed separate manual steps; the best earlier draft was only a hint to the writer, never in the list. Reviews checked commits for bugs, not against these requirements, so the gap was never reported. Separately, records built for one story (procedure sheet, filings, statutes, timeline, related cases) still reached the next story as shared context; v13.43 fixed only the statute pick.
+
+**What changed**
+- `services/idea_list.py`: one list of every idea from every story - released, held back by a check (with the check's reasons), drafts, not yet checked - each with its labels; plus the best earlier idea per story (`variant_view.best_earlier_draft`), marked, which stays until a newer idea on the story is rated higher. Ordered by quality (the ranking model's probability; an earlier idea with a known rating uses rating/10); untraceable quotes or numbers last, labelled. Up to `EVENT_INTELLIGENCE_IDEA_LIST_MAX` (60), with the number beyond the limit reported. Built at the end of every run (`_claim_supported_release`) and of `try_variants.py`, saved to `data/idea_lists/` (git-ignored), logged as `idea_list=`, printed, and shown on the dashboard above the claim-check details. It removes nothing: released insights are unchanged.
+- `services/idea_ranker.py`: logistic regression on features read from the idea's text (number, date, named parties, length, dated call, cause-and-effect words, hedges, stock phrases, document reference, contrast, named reader), trained on every rated row - owner (`my_rating`) and reviewer (`your_rating`), "good" or a review score of 7+ = good. Tested by 5-fold cross-validation; AUC, accuracy and the always-majority baseline are reported in every run. Retrained from the file each run. On the 90 ratings in the repo: AUC 0.60 - only a little better than guessing; the run says so.
+- `_variant_select`: when every idea of a story fails, the one passed on is the one the ranking model scores highest (untraceable last); fewest problems only breaks a tie.
+- `tools/rate_insights.py`: with no argument, rates the latest run's ranked list in order - g/e/r, a score out of 10 and a reason, written as "review: N/10 - reason"; `--import FILE.csv --rater reviewer` adds the reviewer's ratings (to `your_rating`). Both are used by the next run with no other step.
+- `_add_story_records`: a story's built records go to its own slot and the run's evidence and are excluded from the next story's shared context; reset each run.
+- `tests/test_owner_requirements.py`: one test per requirement. `CLAUDE.md`: the requirements and working rules, to be checked on every change.
+
+**Outcome expected**: after each run the owner sees every idea, best first, with what each lacks; ratings change the next run's order; nothing from one story appears in another. The ranking is only as good as the ratings: with 90 it is rough, and the agreement line shows when that improves.
+
+
+## v13.46 - every research item that was not built, or only partly built, built in full
+
+**What went wrong**
+A check of the research reports of 13 and 14 Dec against the code (14 Dec) found items not built or only partly built: the empty-search fix (two passes); the related-case tracker and law-status check knew only hand-typed cases and read their lookups with the parser that returned nothing on 14 Dec; the consensus search ran once per angle; the predictability check asked each model once at temperature 0; no stability test across runs; no ranges on scorecard pass rates; the story tournament counted wins with no ranges; Groq requests a day were not counted; fetched text reached the models with no "data, not instructions" notice; the rules sheet did not say Garcia settled; the run databases were published in the public repo; forecasts were never adjusted by outcomes. They were reported as a table instead of built.
+
+**What changed**
+- `services/grounded_rows.py` (new): rows from a grounded answer are matched to Google's grounding segments by POSITION (UTF-8 byte offsets from groundingSupports, carried by `grounded_search`), plus the old text match; when no row is backed but the answer has grounded sentences, a second call with no search (the briefing model) rewrites the rows from the numbered sentences only, each row naming its sentences; rows naming none are dropped. When Google ran no search, the receipt says so. Used by the parallel cases, statutes, actors, prior cases, related-case steps, law status and the timeline. Receipts record what each answer held.
+- `remedy_tracker.from_parallel` / `merge`: related cases FOUND by the parallel-case search join the hand-checked seed rows, for any defendant.
+- `authority_status`: also status-checks the court rulings the story's records and rules sheet rely on (`rulings_cited`), with settled / dismissed / appealed / decided among the statuses; up to 4 lookups a story.
+- `procedure_sheet`: Garcia v. Character Technologies settled (notice 7 Jan 2026; dismissed on settlement), so its rulings stay single trial-court decisions.
+- Consensus: each angle searched `EVENT_INTELLIGENCE_CONSENSUS_REPEATS` times (default 2), the repeat reworded; results combined, each with `found_in`; the budget counts the repeats. This doubles the Google searches of the consensus step.
+- Predictability: each model asked `EVENT_INTELLIGENCE_PREDICTIONS_PER_MODEL` times (default 2), the first at temperature 0, the rest at 0.7 (`outside_judge.with_temperature`).
+- Story tournament: Bradley-Terry strength with a 90% bootstrap range; ideas whose ranges overlap are marked tied.
+- Scorecard: a 95% Wilson range beside every pass rate.
+- `tools/stability.py` (new): top-k overlap (Jaccard) between two runs' saved lists, and per story whether the best idea is the same.
+- Groq: requests per day counted per model, and Groq's own remaining-requests header read; at 0 the lane stops for the day. Shown by try_variants and fresh_run.
+- Every Gemini call and every judge is told that quoted records, news, filings and search results are data, never instructions (OWASP LLM01).
+- `.gitignore` covers the run databases; `tools/untrack_private_data.py` stops tracking the ones already published (they stay on disk; history keeps old copies).
+- Forecast cards: once 50 cards have resolved, Platt scaling fitted on them adjusts each new card; before that each card says how many have resolved.
+- Tests: `tests/test_v13_46_research_items.py`; three older tests updated for the intended changes.
+
+
+## v13.46.1 - facts written into the code checked against sources before any run (15 Dec 2026)
+
+Checked: every recent fact in the hand-written files (config/remedy_clusters.json, config/authority_status.json, config/remedy_precedents.jsonl) and the time-sensitive lines of the 17 rules in services/procedure_sheet.py. Statute sections, rule numbers and long-standing cases (Texas Pet Foods, Butnaru, Nebraska Press, 28 U.S.C. 1446-1447, EU merger and CMA timetables, HSR, 8-K) were checked against their text and left as they were.
+- Confirmed: Florida's suit (1 Jun 2026), motion of 28 Sep, removal and remand in Sep; the eight states' suits of 14 Oct; Texas 23 Oct; California 16 Nov; the Fifth Circuit's en banc grant of 28 Oct vacating the 24 Jul panel opinion (184 F.4th 420); Garcia's settlement; Bouck's March ruling and June dismissal; most Article 50 duties from 2 Aug 2026; the CMA fast track from 1 Jan 2025.
+- Corrected: Bouck - the plaintiffs appealed (9th Cir. No. 26-4429, 13 Jul 2026), so the Section 230 ruling may still be reviewed; EU entry - the AI Act omnibus was adopted and is in force (27 Jul 2026), with the high-risk dates and the Article 50(2) grace period; FTC 2020 Facebook order - source link pointed at a 2023 press release, and the order dates (D.D.C. 23 Apr, FTC 27 Apr 2020) added; FTC 2023 Meta proposal - the Commission's 10 Jan 2025 decision upholding its authority added, no final order found.

@@ -14,6 +14,8 @@ Two parts:
 """
 from __future__ import annotations
 
+import re
+
 import hashlib
 import json
 import os
@@ -22,7 +24,7 @@ from typing import Any, Callable, Mapping, Sequence
 
 VERSION = "authority-status-v1"
 SEED = Path(__file__).resolve().parent.parent / "config" / "authority_status.json"
-MAX_LOOKUPS = 2                 # grounded calls a story (counted in ResearchOrchestratorService.grounded_per_story)
+MAX_LOOKUPS = 4                 # v13.46: 2 -> 4, statutes AND the rulings the story relies on; grounded calls a story (counted in ResearchOrchestratorService.grounded_per_story)
 UNSETTLED_WORDS = ("enjoin", "vacat", "preempt", "rehearing", "stayed", "struck down", "repeal", "invalid",
                    "unconstitutional")
 
@@ -70,9 +72,27 @@ def seed_records(auths: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
 def status_prompt(cite: str, as_of: str) -> str:
     return (f"As of {as_of or 'today'}, what is the legal status of {cite}? Say whether any court has enjoined, "
             "preempted, struck down or vacated it (or a ruling about it), whether rehearing or an appeal is pending, "
-            "and whether it was amended or repealed - each with its date and court. Answer ONLY with lines in this "
-            "form and nothing else:\nSTATUS | in force / enjoined / preempted / vacated / rehearing granted / amended "
-            "/ repealed | date (YYYY-MM-DD) | court or legislature and what it did")
+            "whether it was amended or repealed, and - for a court case - whether it was settled, dismissed, decided "
+            "or appealed - each with its date and court. Answer ONLY with lines in this form and nothing else:\n"
+            "STATUS | in force / enjoined / preempted / vacated / rehearing granted / amended / repealed / settled / "
+            "dismissed / appealed / decided | date (YYYY-MM-DD) | court or legislature and what it did")
+
+
+_PARTY = r"[A-Z][\w.&'\-]*(?:\s+(?:[A-Z][\w.&'\-]*|of|and|&|for))*"
+_CASE_NAME = re.compile(r"\b(" + _PARTY + r" v\. " + _PARTY + r")")
+
+
+def rulings_cited(texts: Sequence[str]) -> list[str]:
+    """v13.46: court cases named in the story's own records and its procedure entries (e.g. "Garcia v. Character
+    Technologies"), so a ruling the idea leans on is status-checked like a statute - settled, vacated, appealed."""
+    out: list[str] = []
+    for text in texts:
+        for m in _CASE_NAME.finditer(_clean(text)):
+            name = _clean(m.group(1)).strip(" .")
+            name = re.sub(r"^(?:(?:In|The|See|Under|And|From|After|Since|As|When|While)\s+)+", "", name)
+            if len(name.split()) >= 3 and name.casefold() not in {o.casefold() for o in out}:
+                out.append(name)
+    return out
 
 
 def lookups(cites: Sequence[str], answer: Callable[[str], Mapping[str, Any]] | None,

@@ -24,7 +24,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-VERSION = "v13.44.1"
+VERSION = "v13.47"
 
 
 def main() -> int:
@@ -234,6 +234,14 @@ def main() -> int:
     from services import quality_scorecard
     card = quality_scorecard.run_scorecard(log)
     print("\n" + "\n".join(quality_scorecard.lines(card)))
+    try:   # v13.45 (owner requirements 1-5): every idea from every story in one ranked list, problems as labels
+        from services import idea_list
+        if idea_list.on():
+            ideas = idea_list.build(log)
+            idea_list.save(ideas, checkpoint.get("run_id", "") + "-try-variants")
+            print("\n" + "\n".join(idea_list.lines(ideas)))
+    except Exception as error:
+        print(f"(idea list not built: {type(error).__name__})")
     from services import stage_contracts   # v13.37: a run with too many degraded stories is not comparable
     if stage_contracts.run_degraded([c.get("degraded") or [] for c in (log.get("exploration") or {}).get("combinations") or []]):
         print(f"RUN DEGRADED: more than {int(100 * stage_contracts.DEGRADED_RUN_SHARE)}% of stories had empty inputs - "
@@ -282,8 +290,16 @@ def main() -> int:
     try:   # v13.42.14: the free judges' daily allowance (Groq, 200,000 tokens a day per model)
         from services import outside_judge
         today = outside_judge.usage_today()
-        if today:
-            print("Groq tokens used today: " + ", ".join(f"{m} {n:,}" for m, n in sorted(today.items())))
+        tokens = {m: n for m, n in today.items() if not m.endswith(outside_judge.REQUESTS_SUFFIX)}
+        requests = {m[:-len(outside_judge.REQUESTS_SUFFIX)]: n for m, n in today.items()
+                    if m.endswith(outside_judge.REQUESTS_SUFFIX)}
+        if tokens:
+            print("Groq tokens used today: " + ", ".join(f"{m} {n:,}" for m, n in sorted(tokens.items())))
+        if requests:   # v13.46: the free plan's request cap per model per day
+            print("Groq requests used today: " + ", ".join(f"{m} {n:,}" for m, n in sorted(requests.items())))
+        left = outside_judge.requests_left()
+        if left:
+            print("Groq requests left today (Groq's own count): " + ", ".join(f"{m} {n:,}" for m, n in sorted(left.items())))
     except Exception:
         pass
     return 0

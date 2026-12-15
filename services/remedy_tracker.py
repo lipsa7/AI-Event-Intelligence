@@ -12,6 +12,7 @@ lines Google ties to a source are kept (as in services/legal_context.py), labell
 from __future__ import annotations
 
 import hashlib
+import re
 import json
 import os
 from datetime import date
@@ -60,6 +61,53 @@ def match(story_text: str, clusters: Sequence[Mapping[str, Any]] | None = None) 
             words = REMEDY_WORDS.get(_clean(row.get("remedy_key")), ())
             out.append(dict(row, defendant=cluster.get("defendant"), cluster_id=cluster.get("cluster_id"),
                             same_remedy=any(w in text for w in words)))
+    return out
+
+
+def remedy_key_of(text: str) -> str:
+    text = _clean(text).casefold()
+    for key, words in REMEDY_WORDS.items():
+        if any(w in text for w in words):
+            return key
+    return ""
+
+
+def from_parallel(parallel_rows: Sequence[Mapping[str, Any]], story_text: str, as_of: str = "",
+                  defendant: str = "") -> list[dict[str, Any]]:
+    """v13.46 (owner: "partly built" - the tracker knew only hand-typed cases): related cases FOUND in this run by
+    the parallel-case search (services/legal_context.py, each row tied to its sources by Google's grounding and
+    page-checked), in the tracker's own row form. Works for any defendant, with no seed file."""
+    text = _clean(story_text).casefold()
+    out = []
+    for row in parallel_rows or []:
+        filer, court = _clean(row.get("who")), _clean(row.get("court"))
+        if not filer:
+            continue
+        remedy = _clean(row.get("remedies")) or _clean(row.get("law"))
+        key = remedy_key_of(remedy)
+        sources = [s for s in row.get("sources") or [] if isinstance(s, Mapping) and _clean(s.get("url"))]
+        out.append({"filer": filer, "court": court, "filed": _clean(row.get("filed"))[:10], "remedy_key": key,
+                    "remedy": remedy, "stage": _clean(row.get("status")) or "not reported",
+                    "stage_as_of": as_of, "source_url": _clean(sources[0].get("url")) if sources else "",
+                    "defendant": defendant or "the same defendant", "cluster_id": "found-this-run",
+                    "same_remedy": bool(key) and any(w in text for w in REMEDY_WORDS.get(key, ())),
+                    "found_by": "parallel-case search"})
+    return out
+
+
+def merge(seeded: Sequence[Mapping[str, Any]], found: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Seeded rows plus found rows, one per filer and court (a seeded row wins: it was checked by hand)."""
+    def key(r: Mapping[str, Any]) -> str:
+        words = [w for w in re.findall(r"[a-z]{4,}", _clean(r.get("filer")).casefold()) if w not in
+                 {"attorney", "general", "state", "office", "people"}]
+        return (words[0] if words else _clean(r.get("filer")).casefold())
+    out, seen = [], set()
+    for r in list(seeded) + list(found):
+        k = key(r)
+        if k in seen:
+            continue
+        seen.add(k)
+        out.append(dict(r))
     return out
 
 

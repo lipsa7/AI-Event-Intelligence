@@ -105,10 +105,12 @@ def _overlap(segment: str, line: str) -> float:
 
 
 def parse_items(answer: Mapping[str, Any], story_date: str = "") -> list[dict[str, Any]]:
-    supported = list(answer.get("supported") or [])
+    # v13.46: rows matched to Google's grounding by position, second no-search pass when none match
+    from services import grounded_rows
+    backed = dict(grounded_rows.backed_lines(answer, "ITEM"))
     items: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for raw in str(answer.get("text") or "").splitlines():
+    for raw in backed:
         match = _LINE.match(raw)
         if not match:
             continue
@@ -123,7 +125,7 @@ def parse_items(answer: Mapping[str, Any], story_date: str = "") -> list[dict[st
             continue
         if story_date and date > story_date:
             continue
-        sources = _sources_for(raw, supported)
+        sources = backed.get(raw) or []
         if not sources:
             continue   # not tied to any source by Google's grounding: dropped
         key = (who + "|" + date).casefold()
@@ -137,9 +139,10 @@ def parse_items(answer: Mapping[str, Any], story_date: str = "") -> list[dict[st
 
 def apply_status(items: list[dict[str, Any]], checked: Sequence[Mapping[str, Any]], answer: Mapping[str, Any]) -> int:
     """Update the items in ``checked`` (the order sent in status_prompt) from the status answer."""
-    supported = list(answer.get("supported") or [])
+    from services import grounded_rows   # v13.46
+    backed = dict(grounded_rows.backed_lines(answer, "STATUS"))
     updated = 0
-    for raw in str(answer.get("text") or "").splitlines():
+    for raw in backed:
         match = _STATUS_LINE.match(raw)
         if not match:
             continue
@@ -149,7 +152,7 @@ def apply_status(items: list[dict[str, Any]], checked: Sequence[Mapping[str, Any
         n = int(cells[0])
         if not 1 <= n <= len(checked):
             continue
-        sources = _sources_for(raw, supported)
+        sources = backed.get(raw) or []
         if not sources:
             continue
         item = checked[n - 1]
@@ -201,8 +204,10 @@ def build(labels: Sequence[str], claims: Sequence[Mapping[str, Any]], story_date
           answer: Callable[[str], Mapping[str, Any]]) -> dict[str, Any]:
     first = answer(prompt(labels, claims, story_date))
     items = parse_items(first, story_date)
+    from services import grounded_rows as _gr
     receipt = {"version": VERSION, "status": first.get("status", "ok"), "lines_kept": len(items),
-               "status_checked": 0, "status_updated": 0}
+               "status_checked": 0, "status_updated": 0,
+               "answer": dict(_gr.LAST.get("ITEM") or {})}   # v13.46: why 0 lines, when it is
     open_items = [it for it in items if it["status"] in {"pending", "unknown"}][:MAX_STATUS_CHECKS]
     if open_items:
         second = answer(status_prompt(open_items))

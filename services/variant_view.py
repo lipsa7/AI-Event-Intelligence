@@ -1408,6 +1408,7 @@ def tournament(candidates: Sequence[Mapping[str, Any]], view: Mapping[str, Any],
     items = list(candidates)
     if len(items) < 2:
         return items
+    games: list[tuple[int, int]] = []
     wins = [0.0] * len(items)
     text = [_clean(c.get("insight") or c.get("text")) for c in items]
     for i in range(len(items)):
@@ -1420,10 +1421,58 @@ def tournament(candidates: Sequence[Mapping[str, Any]], view: Mapping[str, Any],
                 better = _clean(data.get("better")).upper()
                 if better == "A":
                     wins[first] += 1
+                    games.append((first, second))
                 elif better == "B":
                     wins[second] += 1
-    order = sorted(range(len(items)), key=lambda k: (-wins[k], k))
-    return [dict(items[k], metadata=dict(_mapping(items[k].get("metadata")),
-                                          variant_tournament={"wins": wins[k], "rank": rank + 1,
-                                                              "of": len(items)}))
-            for rank, k in enumerate(order)]
+                    games.append((second, first))
+    # v13.46 (research of 13 Dec, item 6): the order is by Bradley-Terry strength (a standard model that turns
+    # win/loss records into scores), with a 90% range from resampling the judged games 200 times. Two ideas whose
+    # ranges overlap are marked tied - pairwise verdicts flip often (about 35% under distractors, Tripathi et al.,
+    # COLM 2025), so a one-win difference is not a real difference.
+    strength, ranges = bradley_terry_ranges(len(items), games)
+    order = sorted(range(len(items)), key=lambda k: (-strength[k], -wins[k], k))
+    out = []
+    for rank, k in enumerate(order):
+        tied = [order[r] for r in range(len(order)) if order[r] != k
+                and ranges[order[r]][0] <= ranges[k][1] and ranges[k][0] <= ranges[order[r]][1]]
+        out.append(dict(items[k], metadata=dict(_mapping(items[k].get("metadata")), variant_tournament={
+            "wins": wins[k], "rank": rank + 1, "of": len(items), "strength": round(strength[k], 3),
+            "range_90": [round(ranges[k][0], 3), round(ranges[k][1], 3)],
+            "tied_with_ranks": sorted(order.index(t) + 1 for t in tied)})))
+    return out
+
+
+def bradley_terry_ranges(n: int, games: Sequence[tuple[int, int]], resamples: int = 200,
+                         seed: int = 22) -> tuple[list[float], list[tuple[float, float]]]:
+    """Bradley-Terry strengths (share of total, so they sum to 1) and a 90% bootstrap range for each of n items.
+    games: (winner, loser) pairs."""
+    import random
+
+    def fit(sample: Sequence[tuple[int, int]]) -> list[float]:
+        wins = [0.5] * n             # a half win each: no item gets strength 0 from a few games
+        pairs: dict[tuple[int, int], int] = {}
+        for w, l in sample:
+            wins[w] += 1
+            key = (min(w, l), max(w, l))
+            pairs[key] = pairs.get(key, 0) + 1
+        p = [1.0] * n
+        for _ in range(100):
+            new = []
+            for i in range(n):
+                denom = 1.0 / (p[i] + 1.0)
+                denom += sum(c / (p[i] + p[b if a == i else a]) for (a, b), c in pairs.items() if i in (a, b))
+                new.append(wins[i] / denom if denom else p[i])
+            total = sum(new) or 1.0
+            p = [v / total for v in new]
+        return p
+
+    strength = fit(games)
+    if not games:
+        return strength, [(v, v) for v in strength]
+    rng = random.Random(seed)
+    draws = [fit([games[rng.randrange(len(games))] for _ in games]) for _ in range(resamples)]
+    ranges = []
+    for i in range(n):
+        vals = sorted(d[i] for d in draws)
+        ranges.append((vals[int(0.05 * (len(vals) - 1))], vals[int(0.95 * (len(vals) - 1))]))
+    return strength, ranges

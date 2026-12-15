@@ -70,18 +70,39 @@ def _text(answer: Any) -> str:
     return _clean(raw)
 
 
-def predictions(view: Mapping[str, Any], asks: Sequence[Callable[[str], Any]], n: int = PREDICTIONS) -> list[str]:
-    """What fresh models say from the bare news. v13.37.3: the judges run at temperature 0, so the same prompt to the
-    same model gives the same answer - each attempt uses a different model where available and a different angle,
-    and an answer already seen is not counted twice."""
+def samples_per_model() -> int:
+    """v13.46: answers asked of each model (EVENT_INTELLIGENCE_PREDICTIONS_PER_MODEL, default 2, 1-3)."""
+    try:
+        return max(1, min(3, int(os.getenv("EVENT_INTELLIGENCE_PREDICTIONS_PER_MODEL", "2"))))
+    except ValueError:
+        return 2
+
+
+SAMPLE_TEMPERATURE = 0.7
+
+
+def predictions(view: Mapping[str, Any], asks: Sequence[Callable[[str], Any]], n: int | None = None) -> list[str]:
+    """What fresh models say from the bare news. v13.37.3: each attempt uses a different model where available and
+    a different angle, and an answer already seen is not counted twice. v13.46 (research of 13 Dec, Kasparro item 4):
+    each model is asked samples_per_model() times - the first at temperature 0, the rest at 0.7 - so the check
+    compares a candidate with a spread of what models would write, not one answer per model."""
+    from services import outside_judge
     out: list[str] = []
     if not asks:
         return out
+    n = n if n is not None else max(PREDICTIONS, len(asks) * samples_per_model())
     for i in range(n * 2):
         if len(out) >= n:
             break
+        ask = asks[i % len(asks)]
+        round_no = i // len(asks)
+        text = prompt(view, ANGLES[i % len(ANGLES)])
         try:
-            answer = _text(asks[i % len(asks)](prompt(view, ANGLES[i % len(ANGLES)])))
+            if round_no == 0:
+                answer = _text(ask(text))
+            else:
+                answer = _text(outside_judge.with_temperature(
+                    SAMPLE_TEMPERATURE, ask, text + f"\n(Independent answer {round_no + 1}.)"))
         except Exception:
             continue
         if len(answer.split()) >= 6 and answer.casefold() not in {o.casefold() for o in out}:

@@ -235,6 +235,50 @@ def baseline(candidate: Mapping[str, Any], view: Mapping[str, Any]) -> tuple[flo
     return None, "no base rate available"
 
 
+MIN_RESOLVED_FOR_CALIBRATION = 50
+_CALIBRATION: dict[str, Any] = {}
+
+
+def calibration(db_path: str = CARDS_DB, refresh: bool = False) -> dict[str, Any]:
+    """v13.46 (research of 13 Dec, item 8; AIA Forecaster report: extremizing is a special case of Platt scaling):
+    once MIN_RESOLVED_FOR_CALIBRATION cards have resolved, fit logit(final) = a + b * logit(raw) on them (Platt
+    scaling - b above 1 means the models were too timid, below 1 too sure) and apply it to every new card. Before
+    that, nothing is changed and the card says how many more resolutions are needed. Fitted once per run."""
+    if _CALIBRATION.get(db_path) is not None and not refresh:
+        return _CALIBRATION[db_path]
+    out: dict[str, Any] = {"fitted": False, "resolved": 0, "needs": MIN_RESOLVED_FOR_CALIBRATION}
+    try:
+        from pathlib import Path as _P
+        if _P(db_path).exists():
+            from services.forecast_store import ForecastStore
+            pairs = []
+            for row in ForecastStore(db_path).list():
+                if row.get("outcome") is None:
+                    continue
+                payload = _m(row.get("payload"))
+                raw = payload.get("raw_probability", payload.get("probability"))
+                if isinstance(raw, (int, float)) and 0 < raw < 1:
+                    pairs.append((float(raw), int(row["outcome"])))
+            out["resolved"] = len(pairs)
+            if len(pairs) >= MIN_RESOLVED_FOR_CALIBRATION and len({o for _, o in pairs}) == 2:
+                from services import par_calibration
+                weights, bias = par_calibration.fit([[_logit(min(0.99, max(0.01, p)))] for p, _ in pairs],
+                                                    [o for _, o in pairs], l2=0.01, steps=200)
+                out.update(fitted=True, a=round(bias, 4), b=round(weights[0], 4))
+    except Exception as error:
+        out["error"] = type(error).__name__
+    _CALIBRATION[db_path] = out
+    return out
+
+
+def calibrated(probability: float, cal: Mapping[str, Any]) -> float:
+    if not cal.get("fitted"):
+        return probability
+    p = min(0.99, max(0.01, float(probability)))
+    value = 1 / (1 + math.exp(-(float(cal["a"]) + float(cal["b"]) * _logit(p))))
+    return round(min(CEILING, max(FLOOR, value)), 3)
+
+
 def build(candidate: Mapping[str, Any], view: Mapping[str, Any], records: Sequence[Mapping[str, Any]],
           asks: Sequence[tuple[str, Callable[[str], Any]]], n: int | None = None) -> dict[str, Any]:
     deal = contract(candidate)
@@ -266,6 +310,12 @@ def build(candidate: Mapping[str, Any], view: Mapping[str, Any], records: Sequen
     if result.get("checked"):
         card.update({k: result[k] for k in ("probability", "plain_average", "spread", "n", "confidence", "models",
                                             "answers", "failed")})
+        # v13.46: adjusted by what resolved cards showed, once enough have resolved (Platt scaling)
+        cal = calibration()
+        card["calibration"] = {k: v for k, v in cal.items() if k != "error"}
+        if cal.get("fitted") and isinstance(card.get("probability"), (int, float)):
+            card["raw_probability"] = card["probability"]
+            card["probability"] = calibrated(card["probability"], cal)
         card["signposts"] = result.get("signposts") or []
         card["would_prove_wrong"] = result.get("would_prove_wrong") or _clean(vp.get("load_bearing_assumption"))
     else:
@@ -314,6 +364,12 @@ def text(card: Mapping[str, Any]) -> str:
                      f"from {', '.join(card.get('models') or [])}, spread {round(100 * card.get('spread', 0))} points"
                      + (f"; base rate {round(100 * card['baseline_probability'])}%" if card.get("baseline_probability") else "")
                      + ")")
+        cal = _m(card.get("calibration"))   # v13.46
+        if cal.get("fitted"):
+            lines.append(f"  ADJUSTED by {cal.get('resolved')} resolved forecasts (Platt scaling): models said "
+                         f"{round(100 * card.get('raw_probability', p))}%")
+        elif cal:
+            lines.append(f"  NOT ADJUSTED YET: {cal.get('resolved', 0)} of {cal.get('needs')} forecasts resolved")
     else:
         lines.append(f"PROBABILITY: none ({card.get('reason')})")
     for s in card.get("signposts") or []:

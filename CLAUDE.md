@@ -58,3 +58,36 @@ only from those outputs, and say plainly what has not been run.
 - Explain in plain language; explain every term.
 - Prefer automated fixes over manual steps.
 - Validate every deliverable before sending.
+
+## The owner's standing requirements (v13.45, updated v13.47, 15 Dec 2026) - check every change against these
+These were asked for many times and were built only in pieces. `tests/test_owner_requirements.py` has one test
+for each; run it before handing over ANY change, and when reviewing a commit, check it against this list, not
+only for bugs.
+1. **Show only the strong ideas, best first - never all of them, never a weaker one in place of a stronger
+   one** (owner, 14 Dec 2026: "dont show every idea. if you get a 6 and a 5, show only these. no need to show a
+   4", and "rejecting a 6 to show a 4 and 5 is not acceptable"). Every draft of a story competes - passed, held
+   back or dropped by a check - and the shown ones are picked by quality (`services/quality_rank.py`): at or
+   above the floor (5/10) once quality can be estimated; until then the top 2 by checks plus any earlier idea
+   rated at or above the floor. Always at least one. Everything else is saved for rating
+   (`data/idea_lists/latest.json`), not shown. Problems are labels on an idea, not reasons to hide a better one.
+2. **Order by quality, not by fewest problems.** Ideas with an untraceable quote or number go to the bottom and
+   are never shown while another idea qualifies. Never pick or sort by the count of problems except to break a
+   tie. Never show a completeness (checks) score as quality: an idea a reader rated 4 can score 8 on checks.
+3. **A ranking that learns from ratings** (`services/quality_rank.py`, `services/idea_ranker.py`): the owner's
+   ratings plus the reviewer's train it; it is tested on ideas it was not trained on, its agreement is reported in
+   every run, and it is used to pick ideas only once it beats always guessing the commoner rating.
+4. **A rating loop after every run** (`tools/rate_insights.py`): each shown idea is rated with a score and a
+   reason; the next run's ranking and writer learn from the file with no extra step.
+5. **The best earlier idea on a story is shown, marked, until a new idea is rated higher.**
+6. **Nothing built for one story reaches the next story** (`_add_story_records`).
+
+## How to work with the owner (mistakes she has had to correct repeatedly)
+- Check the actual code before saying something is missing or proposing it as new.
+- Build what she asked in full, in one package - never a partial piece presented as done.
+- Never give an insight-quality estimate ("this will reach 7") without a real run that shows it. Say "unknown
+  until a run" and what the run must show.
+- Offline tests use fake model answers: they cannot show live failures (empty searches, retired models). Test
+  with at least two stories in a row so leaks between stories show up.
+- Before recommending something from a research report, check whether it is already built.
+- Do not hand-type a story's answers into config files and then test on that story: the test measures the
+  typing, not the app. Test on stories with no seeded facts.

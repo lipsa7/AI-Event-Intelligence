@@ -50,3 +50,11 @@ data/groq_usage.json
 data/groq_usage.tmp
 data/google_search_usage.json
 data/google_search_usage.tmp
+# v13.45: each run's ranked idea list (rated with tools/rate_insights.py)
+data/idea_lists/
+# v13.46: local run databases are not published (tools/untrack_private_data.py stops tracking existing ones)
+data/*.sqlite3
+data/**/*.sqlite3
+data/*.db
+data/**/*.db
+data/google_search_usage.json
