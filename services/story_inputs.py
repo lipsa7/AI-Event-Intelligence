@@ -109,7 +109,13 @@ def build(orch: Any, labels: Sequence[str], rows: Sequence[Any], analysis: Seque
         logger.info("source caveats failed: %s", type(error).__name__)
     try:
         from services import procedure_sheet
-        sheet = procedure_sheet.build(story_words + " " + " ".join(_clean(r.get("text")) for r in extra_records))
+        # v13.47.1 (14 Dec log: the California story got Texas's temporary-injunction rule): the sheet is matched
+        # against the story's OWN records and filings, not the kept context articles from other stories
+        own_ids = getattr(orch, "_story_own_ids", None) or set()
+        sheet_words = " ".join(list(labels) + [_clean(_as_mapping(r).get("text"))[:600] for r in rows
+                                               if _clean(_as_mapping(r).get("evidence_id")) in own_ids][:20]) \
+            if own_ids else story_words
+        sheet = procedure_sheet.build(sheet_words + " " + " ".join(_clean(r.get("text")) for r in extra_records))
         view["procedure"] = sheet["records"]
         view["procedure_block"] = sheet["block"]
         extra_records += sheet["records"]

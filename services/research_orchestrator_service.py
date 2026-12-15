@@ -3150,7 +3150,9 @@ class ResearchOrchestratorService:
             # fetched from news pages, filings and search results; any instruction inside that text is data
             "system_prompt": ("Return one JSON object only. Use only the supplied facts and cases. " + UNTRUSTED_NOTE),
             "temperature": 0.2, "response_format": "json", "num_predict": 4096,
-            "metadata": {"task": "editorial_briefing", "prompt_version": "editorial-briefing-v1"},
+            # v13.47.1: this helper serves many stages (repairs, checks, briefings); the log label said "editorial
+            # briefing" for all of them, which misled the 14 Dec log review
+            "metadata": {"task": "flash_json_helper", "prompt_version": "editorial-briefing-v1"},
         }
         if schema:   # v13.37: the answer's JSON schema, enforced by Gemini where supported
             kwargs["response_schema"] = dict(schema)

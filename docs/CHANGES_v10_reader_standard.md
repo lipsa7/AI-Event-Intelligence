@@ -1579,6 +1579,14 @@ Bugs fixed:
 - Federal Register text pages served inside HTML are stripped to text.
 - Tests: 12 more (39 in the file); one v13.39 test updated to the new primary rule. Full suite: no new failures.
 
+## v13.47.1 (15 Dec 2026): the remaining problems from the 14 Dec log
+
+Every problem in the 14 Dec stage-test log was checked against the code. Three were still open:
+- **The California story got Texas's temporary-injunction rule.** v13.45 stopped records built for one story from reaching the next, but the legal-rules sheet was still matched against all the story's text, including context articles from the other story. It now reads only the story's own records, filings and built records.
+- **DocumentCloud failed with "JSONDecodeError" and no reason.** The public search API (api.www.documentcloud.org/api, no key needed) is now asked with a plain JSON request first, then with the news-page headers. If the answer is still not JSON, the log names the HTTP status, content type and start of the page.
+- **Every Flash helper call was logged as "editorial_briefing"**, including repairs and checks, which misled the log review. It is now logged as "flash_json_helper".
+- Tests: `tests/test_v13_47_1_log_fixes.py` (3). Full suite: no new failures.
+
 ## v13.47 (15 Dec 2026): show only the strong ideas; review of v13.45-v13.46.1
 
 Built on v13.45-v13.46.1 (the other session's package), after reviewing it against the owner's latest rule and running the full suite.

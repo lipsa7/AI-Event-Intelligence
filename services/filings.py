@@ -275,12 +275,28 @@ def documentcloud_query(labels: Sequence[str]) -> str:
     return " ".join(dict.fromkeys(words))[:120]
 
 
+class NotJson(ValueError):
+    """v13.47.1: the API answered with something other than JSON - the message says what came back."""
+
+
 def _http_json(url: str) -> Any:
+    """v13.47.1 (14 Dec log: "documentcloud": "failed:JSONDecodeError", with no clue why): the DocumentCloud API
+    (api.www.documentcloud.org/api - its public search needs no key) is asked with a plain JSON Accept header first;
+    the browser-like headers used for news pages can get an HTML page back. If the answer is still not JSON, the
+    error names the HTTP status, content type and the start of the page, so the run log shows the real cause."""
     from services import document_fetch
     import requests
-    response = requests.get(url, headers=document_fetch.headers(pdf=False), timeout=TIMEOUT_SECONDS)
-    response.raise_for_status()
-    return response.json()
+    last = None
+    for headers in ({"Accept": "application/json", "User-Agent": "event-intelligence/1.0 (research tool)"},
+                    document_fetch.headers(pdf=False)):
+        response = requests.get(url, headers=headers, timeout=TIMEOUT_SECONDS)
+        response.raise_for_status()
+        try:
+            return response.json()
+        except ValueError:
+            last = (f"HTTP {response.status_code}, {response.headers.get('content-type', '?')}: "
+                    + " ".join(response.text[:120].split()))
+    raise NotJson(last or "not JSON")
 
 
 def _http_text(url: str) -> str:
@@ -550,7 +566,8 @@ def build(labels: Sequence[str], rows: Sequence[Mapping[str, Any]], analysis: Se
             for got in mirrors:
                 add(got)
         except Exception as error:
-            receipt["documentcloud"] = "failed:" + type(error).__name__
+            receipt["documentcloud"] = "failed:" + type(error).__name__ + (
+                ": " + str(error)[:200] if isinstance(error, NotJson) else "")   # v13.47.1: say what came back
     unverified: list[dict[str, str]] = []
     if not texts and blocked and url_reader is not None:
         urls = blocked[:2]
