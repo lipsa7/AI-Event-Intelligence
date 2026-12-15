@@ -11,7 +11,9 @@ How an idea is scored, 0-10 (every part is logged on the idea):
   TF-IDF words; plain code, no model call). Owner labels: good = 8, explanatory/speculative = 4, generic restatement
   = 2. Its leave-one-out agreement with the ratings is computed by agreement() and printed by the run tools, so it is
   never trusted silently. With 94 ratings it is a weak learner; every new rating improves it.
-- checks: the code rubric's share of items met, times 10.
+- checks: the code rubric's share of items met, times 10 (completeness, not quality).
+- different (v13.47.2): how far the idea is from the published analysis, earlier insights and what fresh models
+  write from the bare news (difference()) - so a complete but obvious idea no longer outranks a different one.
 - the learned part counts only when its leave-one-out agreement beats always guessing the commoner rating
   (Learner.useful); on the 94 ratings of 14 Dec it did not, so the checks decided until more ratings arrive.
 - the score is the mean of the parts available, minus 3 when a truth check failed (a quote, number or record not in
@@ -130,6 +132,31 @@ def load_learner() -> Learner:
     return Learner(par_check.load_labels(include_reviewer=True))
 
 
+def difference(meta: Mapping[str, Any]) -> float | None:
+    """v13.47.2: how different the idea is, 0-10, from evidence rather than taste - its closest match among the
+    published analysis and earlier insights (semantic_novelty) and among what fresh models write from the bare news
+    (predictability). At or above the near-copy line (EVENT_INTELLIGENCE_NOVELTY_BLOCK, 0.92) it scores 0; at 0.5
+    cosine or less, 10; linear between. None when neither was measured."""
+    closest = []
+    for key in ("semantic_novelty", "predictability"):
+        got = meta.get(key) if isinstance(meta.get(key), Mapping) else {}
+        if got.get("checked") and got.get("max") is not None:
+            closest.append(float(got["max"]))
+    if not closest:
+        return None
+    try:
+        from services import semantic_novelty
+        _, block = semantic_novelty.thresholds()
+    except Exception:
+        block = 0.92
+    top = max(closest)
+    if top >= block:
+        return 0.0
+    if top <= 0.5:
+        return 10.0
+    return round(10.0 * (block - top) / (block - 0.5), 2)
+
+
 def problems_of(item: Mapping[str, Any]) -> list[str]:
     meta = _meta(item)
     found = [p for p in (meta.get("variant_structure") or []) if _clean(p) and p not in {"ok", "premortem_risk_in_evidence"}]
@@ -151,7 +178,10 @@ def score(item: Mapping[str, Any], learner: Learner | None = None) -> dict[str, 
     rubric = meta.get("rubric") if isinstance(meta.get("rubric"), Mapping) else {}
     if rubric.get("score") is not None:
         parts["checks"] = round(10 * float(rubric["score"]), 2)
-    available = [v for k, v in parts.items() if k in {"learned", "checks"}]
+    diff = difference(meta)
+    if diff is not None:
+        parts["different"] = diff
+    available = [v for k, v in parts.items() if k in {"learned", "checks", "different"}]
     value = sum(available) / len(available) if available else 5.0
     problems = problems_of(item)
     truth = [p for p in problems if p.startswith(TRUTH_PREFIXES)]
@@ -161,7 +191,7 @@ def score(item: Mapping[str, Any], learner: Learner | None = None) -> dict[str, 
     parts["problems"] = problems
     # v13.47: what the number is. "learned+checks" is a quality estimate; "checks" is only how complete the idea is
     # (the rubric) - an idea rated 4 by a reader can score 8 on checks - so it is never shown as quality.
-    basis = "learned+checks" if "learned" in parts else "checks"
+    basis = "learned+checks" if "learned" in parts else "checks"   # "checks" includes "different" when measured
     return {"score10": round(max(0.0, min(10.0, value)), 2), "parts": parts, "truth_failed": bool(truth),
             "basis": basis}
 

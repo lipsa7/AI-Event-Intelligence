@@ -89,4 +89,18 @@ def test_idea_list_shows_only_ideas_at_or_above_the_floor():
     shown = quality_rank.select(ranked)
     assert [i["insight"] for i in shown][0] == "Texas evaluator demand is a release bottleneck for OpenAI launches"
     assert ranked[0]["quality_basis"] == "rating" and ranked[1]["quality_basis"] == "checks"
-    assert "NOT its quality" in "\n".join(idea_list.lines({"shown": ranked[1:2], "total": 3, "floor": 5}))
+    assert "NOT a quality rating" in "\n".join(idea_list.lines({"shown": ranked[1:2], "total": 3, "floor": 5}))
+
+
+def test_a_complete_but_obvious_idea_no_longer_outranks_a_different_one():
+    learner = quality_rank.Learner(RATED)
+    obvious = {"insight": "prior restraint", "metadata": {
+        "rubric": {"score": 0.86}, "variant_structure": ["no_primary_authority"],
+        "predictability": {"checked": True, "max": 0.91}, "semantic_novelty": {"checked": True, "max": 0.7}}}
+    different = {"insight": "release bottleneck", "metadata": {
+        "rubric": {"score": 0.75}, "variant_structure": ["call_horizon_364_days"],
+        "predictability": {"checked": True, "max": 0.55}, "semantic_novelty": {"checked": True, "max": 0.5}}}
+    ranked = quality_rank.rank([obvious, different], learner)
+    assert ranked[0]["insight"] == "release bottleneck"
+    assert quality_rank.difference(obvious["metadata"]) < 1.0 < quality_rank.difference(different["metadata"])
+    assert quality_rank.difference({"rubric": {}}) is None

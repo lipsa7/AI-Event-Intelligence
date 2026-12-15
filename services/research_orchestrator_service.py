@@ -19064,6 +19064,24 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                 meta["variant_passed_on_with_problems"] = list(meta.get("variant_structure") or [])
                 item["metadata"] = meta
             pool = ranked + [i for i in dropped if i not in ranked]
+            # v13.47.2 (owner, 15 Dec: "it still accepts a 4 and rejects a 6"): a draft dropped early never had its
+            # "is it different?" checks, so it was ordered by completeness alone - and the 4/10 Texas idea scored
+            # 8.6 on completeness. Every draft now gets them before ranking: closeness to the published analysis
+            # and earlier insights, and closeness to what fresh models write from the bare news (local embeddings
+            # and the story's cached predictions - no Gemini call).
+            try:
+                from services import predictability
+                predicted = self._story_predictions(view) if predictability.on() else []
+                for item in pool:
+                    meta = dict(_as_mapping(item.get("metadata")))
+                    text = _clean(item.get("insight") or item.get("text"))
+                    if "semantic_novelty" not in meta and references:
+                        meta["semantic_novelty"] = semantic_novelty.check(text, references)
+                    if "predictability" not in meta and predicted:
+                        meta["predictability"] = predictability.check(text, predicted)
+                    item["metadata"] = meta
+            except Exception as error:
+                logger.info("difference checks for ranking failed: %s", type(error).__name__)
             earlier = quality_rank.earlier_best_item(" ".join([_clean(l) for l in view.get("labels") or []] + [
                 _clean(c.get("claim")) for c in view.get("claims") or [] if isinstance(c, Mapping)]))
             if earlier and not any(_clean(i.get("insight")) == earlier["insight"] for i in pool):

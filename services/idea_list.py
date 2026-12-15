@@ -66,6 +66,7 @@ def collect(gate_log: Mapping[str, Any], released: Sequence[Mapping[str, Any]] =
     """Every idea once, with its story, status and labels."""
     ideas: dict[str, dict[str, Any]] = {}
     story_of: dict[str, str] = {}
+    logged_scores: dict[str, dict[str, Any]] = {}
 
     def add(text: Any, *, story: str = "", status: str, labels: Sequence[Any] = (), **extra: Any) -> None:
         text = _clean(text)
@@ -97,6 +98,11 @@ def collect(gate_log: Mapping[str, Any], released: Sequence[Mapping[str, Any]] =
             story_of[_key(kept.get("insight"))] = story
             add(kept.get("insight"), story=story, status="not_checked", labels=_list(kept.get("problems")),
                 forecast=_clean(kept.get("forecast")), move=_clean(kept.get("lens")), rubric=kept.get("rubric"))
+        for scored in _list(combo.get("quality_rank")):   # v13.47.2: the story's own score (incl. "different")
+            scored = _map(scored)
+            if _clean(scored.get("insight")) and scored.get("score10") is not None:
+                logged_scores[_key(scored.get("insight"))] = {"score10": scored.get("score10"),
+                                                              "basis": scored.get("basis") or "checks"}
         for draft in _list(combo.get("variant_dropped")):
             draft = _map(draft)
             add(draft.get("insight"), story=story, status="draft", labels=_list(draft.get("problems")),
@@ -116,6 +122,9 @@ def collect(gate_log: Mapping[str, Any], released: Sequence[Mapping[str, Any]] =
     for item in released or []:
         item = _map(item)
         add(item.get("insight") or item.get("text"), status="released")
+    for key, item in ideas.items():   # v13.47.2
+        if key in logged_scores:
+            item["logged_quality"] = logged_scores[key]
     return list(ideas.values())
 
 
@@ -156,9 +165,14 @@ def rank(ideas: list[dict[str, Any]], model: Mapping[str, Any]) -> list[dict[str
         # probability of "good" above is not on that scale (an idea rated 6 counts as "not good" there)
         if item.get("earlier_rating") is not None:
             result = {"score10": float(item["earlier_rating"]), "basis": "rating", "truth_failed": False}
+        elif item.get("logged_quality"):   # v13.47.2: scored in the story with its "different" checks
+            result = {"score10": float(item["logged_quality"]["score10"]), "basis": item["logged_quality"]["basis"],
+                      "truth_failed": False}
         else:
             pseudo = {"insight": item["insight"], "metadata": {"rubric": item.get("rubric") or {},
-                                                               "variant_structure": list(item.get("labels") or [])}}
+                                                               "variant_structure": list(item.get("labels") or []),
+                                                               "semantic_novelty": item.get("semantic_novelty") or {},
+                                                               "predictability": item.get("predictability") or {}}}
             result = quality_rank.score(pseudo, learner)
         item["quality"] = result["score10"]
         item["quality_basis"] = result["basis"]
@@ -231,8 +245,8 @@ def lines(result: Mapping[str, Any]) -> list[str]:
         basis = item.get("quality_basis")
         out.append(f"\n#{item.get('rank')} [{names.get(item.get('status'), item.get('status'))}]"
                    + ((f" rated {q:g}/10" if basis == "rating" else f" estimated quality {q:.1f}/10"
-                       if basis == "learned+checks" else f" checks {q:.1f}/10 (how complete it is, NOT its quality - "
-                       "not predictable until more ratings)") if isinstance(q, (int, float)) else "")
+                       if basis == "learned+checks" else f" signals {q:.1f}/10 (how complete and how different it is - NOT a quality rating; "
+                       "quality is not predictable until more ratings)") if isinstance(q, (int, float)) else "")
                    + (f" | story: {item['story'][:90]}" if item.get("story") else ""))
         out.append("  " + _clean(item.get("insight")))
         if item.get("forecast"):

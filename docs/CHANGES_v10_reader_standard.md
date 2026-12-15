@@ -1579,6 +1579,17 @@ Bugs fixed:
 - Federal Register text pages served inside HTML are stripped to text.
 - Tests: 12 more (39 in the file); one v13.39 test updated to the new primary rule. Full suite: no new failures.
 
+## v13.47.2 (15 Dec 2026): a complete but obvious idea no longer outranks a different one
+
+**What went wrong**
+Owner, 15 Dec: "it still accepts a 4 and rejects a 6". Until the learned ranking beats guessing, new ideas were ordered by completeness alone, and the 4/10 Texas idea (the standard prior-restraint argument) scored 8.6 on completeness. A draft dropped early also never had its "is it different?" checks, because they ran only on drafts with no problems.
+
+**What changed**
+- Before ranking, every draft of a story gets the two "is it different?" checks: its closest match among the published analysis and earlier insights, and among what fresh models write from the bare news. Both use local embeddings and the story's cached model predictions, so there is no Gemini call.
+- `quality_rank.difference()` turns the closer of the two into 0-10: 0 at the near-copy line (0.92 cosine), 10 at 0.5 or less, linear between. It is averaged with completeness, so an obvious idea can no longer win on completeness alone. The idea list uses the story's score and prints it as "signals (how complete and how different it is - NOT a quality rating)".
+- If the local embedding model is unavailable, the difference part is skipped and completeness orders the ideas, as before.
+- Tests: 1 more in `tests/test_v13_47_show_rule.py`. Full suite: no new failures.
+
 ## v13.47.1 (15 Dec 2026): the remaining problems from the 14 Dec log
 
 Every problem in the 14 Dec stage-test log was checked against the code. Three were still open:
