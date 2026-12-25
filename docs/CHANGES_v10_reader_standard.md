@@ -2106,3 +2106,15 @@ mind. Each fix has a test that failed on v13.51.1 (R25).
 - Not a bug on the owner's laptop: the reviewer ratings (rows 91-94) are in her local ratings file, which the app
   loads (94 ratings); data/ is kept out of git by her rule, so they are not on GitHub.
 - Results: requirements check all pass (R1-R7, R9, R12-R25); break-it 43 of 43 caught; full suite no new failures.
+
+## v13.51.3 (25 Dec 2026) - the rewrite held to every check; the dashboard follows R1
+- `_upgrade_best`: the rewrite now gets the same near_copy_of_existing and model_predictable flags as every draft (a
+  still-predictable rewrite looked like it had one problem fewer than its flagged original), and carries none of the
+  original's later check results - source contradiction, premortem, forecast discrimination, meaning novelty - which
+  are listed under checks_not_run instead (found by the review session).
+- Dashboard (`frontend/dashboard.render_idea_list` via `idea_list.dashboard_view`): shows the same ideas as the run
+  printout, the ranking's learning lines and what each number is; it listed every idea written (review session; its
+  v13_49_2 fix had never been installed).
+- `tools/break_it.py`: the temporary copy now includes frontend/ and pages/.
+- Results: requirements check all pass (R1, R1b, R2-R7, R9, R12-R25); break-it 46 of 46 caught; new tests failed on
+  v13.51.2; full suite no new failures. No paid call added.

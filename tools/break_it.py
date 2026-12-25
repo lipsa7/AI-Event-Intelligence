@@ -17,7 +17,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SKIP = {"venv", ".venv", "data", ".git", "output", "reports", "docs", "research_notes", "frontend", "pages",
+SKIP = {"venv", ".venv", "data", ".git", "output", "reports", "docs", "research_notes",
         "__pycache__", ".pytest_cache", "node_modules"}
 
 

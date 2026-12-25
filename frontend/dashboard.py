@@ -5010,33 +5010,32 @@ IDEA_STATUS_NAMES = {"released": "Released", "held_back": "Held back by a check"
 
 
 def render_idea_list(report: Mapping[str, Any]) -> None:
-    """v13.45 (owner requirements 1-5): every idea the run wrote, from every story, in one ranked list - problems as
-    labels, untraceable quotes or numbers last, the ranking model's agreement on unseen ratings, and the best
-    earlier idea per story kept until a newer one is rated higher."""
+    """v13.51.3 (REQUIREMENTS.md R1, R2): the ideas the run SHOWS - the same as the run printout - not every idea
+    written (it used to list every idea, against the owner's rule), with the ranking's
+    learning lines and what each number is. Built by services/idea_list.dashboard_view, tested without Streamlit."""
+    from services import idea_list
     metadata = report_value(report, "analysis_metadata", {}) or report_sections(report).get("analysis_metadata")
     gate = metadata.get("claim_support_gate") if isinstance(metadata, Mapping) else None
     result = gate.get("idea_list") if isinstance(gate, Mapping) else None
-    if not isinstance(result, Mapping) or not as_list(result.get("ideas")):
+    if not isinstance(result, Mapping):
         return
-    st.markdown(f"### All ideas this run, ranked ({result.get('total', 0)})")
-    st.caption(clean_text(result.get("ranking_line")))
-    if result.get("beyond_limit"):
-        st.caption(f"{result['beyond_limit']} more beyond the list limit of {result.get('limit')} "
-                   "(EVENT_INTELLIGENCE_IDEA_LIST_MAX).")
-    for item in as_list(result.get("ideas")):
-        if not isinstance(item, Mapping):
-            continue
-        quality = item.get("quality")
+    view = idea_list.dashboard_view(result)
+    if not view["items"]:
+        return
+    st.markdown(f"### {view['title']}")
+    for note in view["notes"]:
+        if clean_text(note):
+            st.caption(clean_text(note))
+    for item in view["items"]:
         head = (f"**#{item.get('rank')}** · {IDEA_STATUS_NAMES.get(item.get('status'), item.get('status'))}"
-                + (f" · quality {quality:.2f}" if isinstance(quality, (int, float)) else ""))
+                + (f" · {item['score']}" if item.get("score") else ""))
         st.markdown(head + "  \n" + clean_text(item.get("insight")))
         if item.get("forecast"):
             st.caption("Forecast: " + clean_text(item.get("forecast")))
-        labels = [clean_text(l) for l in as_list(item.get("labels")) if clean_text(l)]
-        if labels:
-            st.caption("Labels: " + "; ".join(variant_need(l) if "_" in l and " " not in l else l for l in labels[:8]))
+        if item.get("labels"):
+            st.caption("Labels: " + "; ".join(variant_need(l) if "_" in l and " " not in l else l for l in item["labels"]))
         if item.get("story"):
-            st.caption("Story: " + clean_text(item.get("story"))[:160])
+            st.caption("Story: " + clean_text(item.get("story")))
     st.caption("Rate these with python tools/rate_insights.py - the next run's ranking and writer use each rating.")
 
 

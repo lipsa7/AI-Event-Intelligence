@@ -344,6 +344,30 @@
    "find": "    rows = newest_first(_as_of_cut(list(merged.values()), cutoff))[:MAX_ROWS]",
    "replace": "    rows = _as_of_cut(list(merged.values()), cutoff)[:MAX_ROWS]",
    "test": "tests/acceptance/test_r25_review_fixes.py"
+  },
+  {
+   "id": "R25",
+   "what": "leave the predictable flag off the rewrite",
+   "file": "services/research_orchestrator_service.py",
+   "find": "            if _as_mapping(cmeta.get(\"predictability\")).get(\"predictable\"):\n                new_problems = new_problems + [\"model_predictable\"]\n",
+   "replace": "",
+   "test": "tests/acceptance/test_r25_review_fixes.py"
+  },
+  {
+   "id": "R25",
+   "what": "let the rewrite keep the original's contradiction check",
+   "file": "services/research_orchestrator_service.py",
+   "find": "                        and k not in copied_checks}",
+   "replace": "                        }",
+   "test": "tests/acceptance/test_r25_review_fixes.py"
+  },
+  {
+   "id": "R1",
+   "what": "show every idea on the dashboard",
+   "file": "services/idea_list.py",
+   "find": "    shown = result.get(\"shown\") if result.get(\"shown\") is not None else []\n    total = int(result.get(\"total\") or 0)",
+   "replace": "    shown = result.get(\"ideas\") or []\n    total = int(result.get(\"total\") or 0)",
+   "test": "tests/acceptance/test_r1b_dashboard.py"
   }
  ]
 }

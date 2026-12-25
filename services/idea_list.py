@@ -314,3 +314,28 @@ def lines(result: Mapping[str, Any]) -> list[str]:
             out.append("  LABELS: " + "; ".join(_clean(l) for l in item["labels"][:8]))
     out.append("\nRate these: python tools/rate_insights.py   (each rating is used by the next run's ranking and writer)")
     return out
+
+
+def dashboard_view(result: Mapping[str, Any]) -> dict[str, Any]:
+    """v13.51.3 (REQUIREMENTS.md R1, R2; bug found by the review session): what the dashboard shows - the SAME ideas
+    the run printout shows (result["shown"], never every idea written), the ranking's learning lines, and for each idea
+    what its number is: the owner's rating, an estimate learned from ratings, or a completeness score only.
+    Pure data, so it is tested without Streamlit."""
+    shown = result.get("shown") if result.get("shown") is not None else []
+    total = int(result.get("total") or 0)
+    items = []
+    for item in shown:
+        q, basis = item.get("quality"), item.get("quality_basis")
+        if isinstance(q, (int, float)):
+            score = (f"rated {q:g}/10" if basis == "rating" else f"estimated quality {q:.1f}/10 (learned from ratings)"
+                     if basis == "learned+checks" else f"completeness {q:.1f}/10 only - not a quality rating")
+        else:
+            score = ""
+        items.append({"rank": item.get("rank"), "status": item.get("status"), "score": score,
+                      "insight": _clean(item.get("insight")), "forecast": _clean(item.get("forecast")),
+                      "labels": [_clean(l) for l in item.get("labels") or [] if _clean(l)][:8],
+                      "story": _clean(item.get("story"))[:160]})
+    return {"title": f"Ideas shown by this run ({len(items)} of {total} written)",
+            "notes": [str(result.get("ranking_line") or "")] + learning_lines(_map(result.get("learning")))
+                     + [f"{max(0, total - len(items))} other ideas are saved for rating in data/idea_lists/latest.json."],
+            "items": items}

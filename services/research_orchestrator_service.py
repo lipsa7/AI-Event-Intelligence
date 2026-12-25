@@ -19224,8 +19224,17 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
             old_problems = [p for p in (meta.get("variant_structure") or []) if p not in {"ok", "premortem_risk_in_evidence"}]
             # v13.51.2 (bug found by the review session): the rewrite carried the ORIGINAL's checklist, "is it
             # different?" scores and ranking, so a rewrite that slid into the obvious take still scored as different
+            # v13.51.3 (review session): nor the original's source-contradiction, "what could go wrong" (premortem),
+            # forecast-discrimination and meaning-novelty results - its new text was never checked by them, so they are
+            # listed as not run, as for any draft whose later checks did not run
+            copied_checks = {"contradiction_check": "contradiction", "variant_premortem": "premortem",
+                             "variant_diagnosticity": "forecast_diagnostic", "variant_novelty": "llm_novelty",
+                             "llm_novelty_note": "llm_novelty"}
             new_meta = {k: v for k, v in _as_mapping(repaired.get("metadata")).items()
-                        if k not in {"checklist", "semantic_novelty", "predictability", "quality_rank"}}
+                        if k not in {"checklist", "semantic_novelty", "predictability", "quality_rank"}
+                        and k not in copied_checks}
+            new_meta["checks_not_run"] = sorted(set(list(new_meta.get("checks_not_run") or [])
+                                                    + [copied_checks[k] for k in copied_checks if k in meta]))
             new_meta.update(variant_structure=new_problems or ["ok"], upgraded_from=_clean(original.get("insight"))[:300],
                             upgrade_targets=bad)
             try:
@@ -19236,6 +19245,15 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                 new_meta["rubric"] = meta.get("rubric")
             candidate = dict(repaired, metadata=new_meta)
             self._measure_difference(candidate, view, references)
+            # v13.51.3: the rewrite gets the same two flags every draft gets from these checks in the main loop
+            # (near_copy_of_existing, model_predictable) - without them a rewrite still predictable looked like it
+            # had one problem fewer than its flagged original and could be accepted
+            cmeta = _as_mapping(candidate.get("metadata"))
+            if _as_mapping(cmeta.get("semantic_novelty")).get("near_copy"):
+                new_problems = new_problems + ["near_copy_of_existing"]
+            if _as_mapping(cmeta.get("predictability")).get("predictable"):
+                new_problems = new_problems + ["model_predictable"]
+            candidate["metadata"] = dict(cmeta, variant_structure=new_problems or ["ok"])
             self._checklist_pool([candidate], view)
             new_bad = _as_mapping(_as_mapping(candidate.get("metadata")).get("checklist")).get("bad")
             checked = _as_mapping(_as_mapping(candidate.get("metadata")).get("checklist")).get("checked")

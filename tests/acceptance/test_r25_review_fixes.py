@@ -69,3 +69,37 @@ def test_a_rewrite_no_more_obvious_is_kept_with_its_own_scores(service, monkeypa
     pool = [_original()]
     service._upgrade_best(pool, {}, lambda c: [], [], references=["published analysis"])
     assert len(pool) == 2 and pool[1]["metadata"]["semantic_novelty"]["max"] == 0.52
+
+
+def test_the_rewrite_gets_the_near_copy_and_predictable_flags_like_every_draft(service, monkeypatch):
+    # v13.51.3: the original is flagged model_predictable; a rewrite that is still predictable must carry the same
+    # flag, so it cannot look like it has one problem fewer
+    original = _original()
+    original["metadata"]["variant_structure"] = ["model_predictable"]
+    original["metadata"]["predictability"] = {"checked": True, "max": 0.55, "predictable": True}
+    monkeypatch.setattr(semantic_novelty, "check", lambda text, refs: {"checked": True, "max": 0.55})
+    monkeypatch.setattr(predictability, "check",
+                        lambda text, predicted: {"checked": True, "max": 0.55, "predictable": True})
+    pool = [original]
+    service._upgrade_best(pool, {}, lambda c: [], [], references=["published analysis"])
+    added = [i for i in pool if i["metadata"].get("upgraded_from")]
+    assert not added or "model_predictable" in added[0]["metadata"]["variant_structure"]
+    monkeypatch.setattr(semantic_novelty, "check",
+                        lambda text, refs: {"checked": True, "max": 0.95, "near_copy": True})
+    pool = [_original()]
+    service._upgrade_best(pool, {}, lambda c: [], [], references=["published analysis"])
+    assert len(pool) == 1                           # a near-copy rewrite has a new problem: not added
+
+
+def test_the_rewrite_does_not_carry_the_originals_later_check_results(service, monkeypatch):
+    # v13.51.3 (review session): "not contradicted by a source" must not show on a text that was never checked
+    monkeypatch.setattr(semantic_novelty, "check", lambda text, refs: {"checked": True, "max": 0.5})
+    monkeypatch.setattr(predictability, "check", lambda text, predicted: {"checked": True, "max": 0.5})
+    original = _original()
+    original["metadata"].update(contradiction_check={"checked": True, "contradicted": False},
+                                variant_premortem={"killed": False}, variant_diagnosticity={"diagnostic": True})
+    pool = [original]
+    service._upgrade_best(pool, {}, lambda c: [], [], references=["published analysis"])
+    new = [i for i in pool if i["metadata"].get("upgraded_from")][0]["metadata"]
+    assert not {"contradiction_check", "variant_premortem", "variant_diagnosticity"} & set(new)
+    assert {"contradiction", "premortem", "forecast_diagnostic"} <= set(new["checks_not_run"])
