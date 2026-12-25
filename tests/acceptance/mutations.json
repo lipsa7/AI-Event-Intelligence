@@ -184,6 +184,126 @@
    "find": "            send_kwargs[\"cached_content\"] = cached_name\n",
    "replace": "\n",
    "test": "tests/acceptance/test_r19_r20_repair_and_cache.py"
+  },
+  {
+   "id": "R21",
+   "what": "stop giving the writer the enforcer's record",
+   "file": "services/variant_view.py",
+   "find": "              _clean_block((view or {}).get(\"enforcer_block\")),     # v13.50: how this enforcer's cases ended\n",
+   "replace": "",
+   "test": "tests/acceptance/test_r21_r22_base_rates.py"
+  },
+  {
+   "id": "R21",
+   "what": "let the model count settlements instead of code",
+   "file": "services/enforcer_record.py",
+   "find": "    settled = [r for r in rows if \"settle\" in (r.get(\"outcome\") or \"\")]",
+   "replace": "    settled = list(rows)",
+   "test": "tests/acceptance/test_r21_r22_base_rates.py"
+  },
+  {
+   "id": "R21",
+   "what": "leak outcomes after a blind run's date",
+   "file": "services/enforcer_record.py",
+   "find": "        if cutoff and r.get(\"outcome_date\") and r[\"outcome_date\"][:10] > cutoff and r[\"outcome_date\"] != \"pending\":\n            r.update(outcome=\"pending\", money=\"\", terms=\"\", outcome_date=\"pending\", days=None)\n",
+   "replace": "",
+   "test": "tests/acceptance/test_r21_r22_base_rates.py"
+  },
+  {
+   "id": "R21",
+   "what": "leave the lookup out of the search budget",
+   "file": "services/research_orchestrator_service.py",
+   "find": "        lawsuit += enforcer_record.MAX_LOOKUPS",
+   "replace": "        lawsuit += 1",
+   "test": "tests/acceptance/test_r21_r22_base_rates.py"
+  },
+  {
+   "id": "R22",
+   "what": "hide how long a pending case has been pending",
+   "file": "services/analytic_moves.py",
+   "find": "            return f\"{outcome}; still pending after {elapsed} days (since {start})\"",
+   "replace": "            return outcome",
+   "test": "tests/acceptance/test_r21_r22_base_rates.py"
+  },
+  {
+   "id": "R22",
+   "what": "drop what happened in the past case",
+   "file": "services/analytic_moves.py",
+   "find": "                     + (f\"; what happened: {str(case.get('key_holding'))[:400]}\" if case.get(\"key_holding\") else \"\")\n",
+   "replace": "",
+   "test": "tests/acceptance/test_r21_r22_base_rates.py"
+  },
+  {
+   "id": "R21",
+   "what": "leave the lookup out of the cost estimate",
+   "file": "tools/fresh_run.py",
+   "find": "                    + _enforcer_record.MAX_LOOKUPS),",
+   "replace": "                    ),",
+   "test": "tests/acceptance/test_r21_r22_base_rates.py"
+  },
+  {
+   "id": "R21",
+   "what": "drop the small-sample label",
+   "file": "services/enforcer_record.py",
+   "find": "             if s[\"resolved\"] < 5 else \"\")",
+   "replace": "             if False else \"\")",
+   "test": "tests/acceptance/test_r21_r22_base_rates.py"
+  },
+  {
+   "id": "R23",
+   "what": "keep a rewrite even when the judge sees no improvement",
+   "file": "services/research_orchestrator_service.py",
+   "find": "len(new_problems) <= len(old_problems) and len(new_bad or []) < len(bad)",
+   "replace": "len(new_problems) <= len(old_problems)",
+   "test": "tests/acceptance/test_r23_r24_upgrade_and_memory.py"
+  },
+  {
+   "id": "R23",
+   "what": "replace the original instead of adding the rewrite",
+   "file": "services/research_orchestrator_service.py",
+   "find": "            if accepted:\n                pool.append(candidate)",
+   "replace": "            if accepted:\n                pool[pool.index(original)] = candidate",
+   "test": "tests/acceptance/test_r23_r24_upgrade_and_memory.py"
+  },
+  {
+   "id": "R23",
+   "what": "skip the upgrade in selection",
+   "file": "services/research_orchestrator_service.py",
+   "find": "            self._upgrade_best(pool, view, rule_problems, repair_lines)   # v13.51",
+   "replace": "            pass   # v13.51",
+   "test": "tests/acceptance/test_r23_r24_upgrade_and_memory.py"
+  },
+  {
+   "id": "R23",
+   "what": "leave the rewrite out of the cost estimate",
+   "file": "tools/fresh_run.py",
+   "find": "        always_typical += 1\n        always_worst += 3",
+   "replace": "        pass",
+   "test": "tests/acceptance/test_r23_r24_upgrade_and_memory.py"
+  },
+  {
+   "id": "R24",
+   "what": "stop reusing saved cases",
+   "file": "services/enforcer_record.py",
+   "find": "    if saved.get(\"rows\") and age is not None and 0 <= age <= STALE_DAYS:",
+   "replace": "    if False:",
+   "test": "tests/acceptance/test_r23_r24_upgrade_and_memory.py"
+  },
+  {
+   "id": "R24",
+   "what": "let a blind run write the shared record",
+   "file": "services/enforcer_record.py",
+   "find": "    if found and not cutoff:",
+   "replace": "    if found:",
+   "test": "tests/acceptance/test_r23_r24_upgrade_and_memory.py"
+  },
+  {
+   "id": "R22",
+   "what": "let general cases crowd out the same-remedy precedent",
+   "file": "services/case_library.py",
+   "find": "    tag = \"remedy-\" + key.replace(\"_\", \"-\") if key else \"\"",
+   "replace": "    tag = \"\"",
+   "test": "tests/acceptance/test_r21_r22_base_rates.py"
   }
  ]
 }

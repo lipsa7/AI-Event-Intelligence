@@ -61,6 +61,7 @@ def per_story_new_calls() -> dict[str, tuple[int, int]]:
     """(typical, worst) Gemini calls ADDED per explored story since the past runs, from the code's own limits."""
     from services import clause_findings, filings, legal_context, primary_sources
     from services import authority_status as _authority_status, remedy_tracker as _remedy_tracker
+    from services import enforcer_record as _enforcer_record
     lenses = 4
     repairs_typical, repairs_worst = 1, 4          # v13.40: second shorten try and second focused repair, per candidate
     rows = {
@@ -68,9 +69,11 @@ def per_story_new_calls() -> dict[str, tuple[int, int]]:
         # v13.42.13: worst case was 2 short - the page-reader fallback and the second statute were not counted
         # v13.44: + same-remedy status lookups and authority-status lookups (services/remedy_tracker.py,
         # services/authority_status.py); typical: one of each
-        "lawsuit": (1 + filings.MAX_DOCUMENTS + 3 + 2,
+        # v13.50: + the enforcer's track record (services/enforcer_record.py), one grounded call a legal story
+        "lawsuit": (1 + filings.MAX_DOCUMENTS + 3 + 2 + _enforcer_record.MAX_LOOKUPS,
                     1 + 2 * filings.MAX_DOCUMENTS + 1 + (1 + legal_context.MAX_STATUTES + 1)
-                    + _remedy_tracker.MAX_STATUS_LOOKUPS + _authority_status.MAX_LOOKUPS),
+                    + _remedy_tracker.MAX_STATUS_LOOKUPS + _authority_status.MAX_LOOKUPS
+                    + _enforcer_record.MAX_LOOKUPS),
         "typed (regulation, merger, export, launch, earnings)": (primary_sources.MAX_DOCUMENTS + 1,
                                                                  primary_sources.MAX_DOCUMENTS + 1),   # + prior cases
         "other": (0, 0),
@@ -96,13 +99,18 @@ def per_story_new_calls() -> dict[str, tuple[int, int]]:
     expert_angles += len(_S.CONSENSUS_ANGLES) * (_S.consensus_repeats() - 1)
     always_typical = timeline + expert_angles + cards_typical
     always_worst = timeline + expert_angles + cards_worst + 1   # v13.42.6: one retry when the consensus comes back empty
-    always_typical += 1   # v13.44: the evolution rewrite of the story's winner (one Gemini call)
-    always_worst += 1
+    always_typical += 1   # v13.44: the evolution rewrite of the story's winner (one Gemini call; off by default
+    always_worst += 1     # since v13.49, kept here as the margin for EVENT_INTELLIGENCE_EVOLVE=1)
+    # v13.51: the checklist-led rewrite of the story's best draft (services/research_orchestrator_service
+    # ._upgrade_best): one writer call, plus up to two thesis-shortening calls at worst
+    if os.getenv("EVENT_INTELLIGENCE_UPGRADE", "1").strip().casefold() not in {"0", "false", "no"}:
+        always_typical += 1
+        always_worst += 3
     # v13.46 (services/grounded_rows.py): a second, no-search call when a grounded answer's rows do not line up
     # with Google's segments - at worst once per row-asking answer: timeline (2), parallel cases, statutes, actors,
     # same-remedy status lookups, law-status lookups; typically two of them
     second_pass_worst = timeline + 1 + legal_context.MAX_STATUTES + 1 + _remedy_tracker.MAX_STATUS_LOOKUPS \
-        + _authority_status.MAX_LOOKUPS
+        + _authority_status.MAX_LOOKUPS + _enforcer_record.MAX_LOOKUPS   # v13.51 bug check: the enforcer rows too
     always_typical += 2
     always_worst += second_pass_worst
     return {kind: (extra[0] + 2 + lenses * repairs_typical + min(2, probes) + always_typical,

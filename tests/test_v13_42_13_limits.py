@@ -44,11 +44,12 @@ def test_grounded_budget_counts_every_call_a_lawsuit_story_makes(monkeypatch):
     from tools import fresh_run
     from services import filings, legal_context
     from services.research_orchestrator_service import ResearchOrchestratorService as S
-    from services import authority_status, remedy_tracker
+    from services import authority_status, enforcer_record, remedy_tracker
     # v13.46: each consensus angle is searched S.consensus_repeats() times
     assert fresh_run.grounded_per_story() == len(S.CONSENSUS_ANGLES) * S.consensus_repeats() + 2 + 1 + filings.MAX_DOCUMENTS + 1 + \
-        (1 + legal_context.MAX_STATUTES + 1) + remedy_tracker.MAX_STATUS_LOOKUPS + authority_status.MAX_LOOKUPS
-    # 22 since v13.44 (related-case and authority-status lookups)
+        (1 + legal_context.MAX_STATUTES + 1) + remedy_tracker.MAX_STATUS_LOOKUPS + authority_status.MAX_LOOKUPS + \
+        enforcer_record.MAX_LOOKUPS
+    # 22 since v13.44 (related-case and authority-status lookups); + the enforcer's record since v13.50
     import inspect
     assert "2 * filings.MAX_DOCUMENTS + 1 + (1 + legal_context.MAX_STATUTES + 1)" in inspect.getsource(
         fresh_run.per_story_new_calls)   # worst case counts the page-reader fallback and every statute

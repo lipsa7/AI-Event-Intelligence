@@ -2039,3 +2039,54 @@ measurement comes first and the costly change (cheap-model drafting) waits for i
   with it, each request sends only its task with the cache name, and the cache is deleted after the story.
 - Both were built earlier (v13.43, v13.43.1) but had no locked test; R20 has still never been seen in a live run.
 - Results: requirements check all pass (R1-R7, R9, R12-R20); break-it 23 of 23 caught; full suite no new failures (one old test fixed: its forecast deadline was a fixed date, so the real-clock window check began failing it on 25 Dec).
+
+## v13.50 (25 Dec 2026) - base rates for the writer: the enforcer's track record and how the same remedy fared
+Why: the best insight so far (23 Nov, 6/10: the Texas evaluator demand bottlenecks OpenAI's releases) repeated what
+the coverage already said and lacked the base rate an expert starts from. Paxton's recent big-tech cases ended in
+billion-dollar payments plus product-design limits (Meta teen settlement; Google $1.375B), and the FTC's 2023 demand
+to gate Meta's launches on an assessor was still undecided 20 months later. The writer saw neither.
+- R21 `services/enforcer_record.py`: finds the enforcer in the story (state AG by name or state, or a federal
+  agency); one grounded call (counted in `grounded_per_story` and in `fresh_run`'s cost estimate) lists its recent
+  cases against large companies; only source-tied rows kept; settlements, median days to outcome, product terms and
+  launch approvals COUNTED BY CODE; fewer than 5 resolved cases labelled SMALL SAMPLE (the case library's
+  base rate needs 5, so this plaintiff's own record would otherwise never reach the writer); a blind run never sees later cases or outcomes. Block "ENFORCER'S TRACK RECORD"
+  in the writer's shared evidence; records EVID-ENFORCER-... citable. Wired in `story_inputs` for legal stories.
+- R22 `analytic_moves.cases_block`: each past case now carries what happened and how it differs, and an undecided
+  one says how long it has been pending (since its `filed_date`, as of today or the blind date) - before, the FTC's
+  Meta launch-pause demand printed "after ? days". `config/remedy_precedents.jsonl`: filed dates added.
+- The court-story rule names the ENFORCER'S TRACK RECORD as the first base-rate source.
+- Results: requirements check all pass (R1-R7, R9, R12-R22); break-it 31 of 31 caught; new tests failed on v13.49.1;
+  full suite no new failures (`tests/test_v13_42_13_limits.py` updated: the per-story search count now includes the
+  enforcer lookup).
+- Not verified offline: whether Google's grounded search returns usable rows for each enforcer, and whether the
+  writer uses them; the one-story run shows both (log line "enforcer_record=").
+
+## v13.51 (25 Dec 2026) - the "From meh to good" steps in code
+- R23 `_upgrade_best` (research_orchestrator_service): after the checklist judge, the story's best new draft that
+  failed checklist questions gets ONE rewrite whose instructions are exactly those failures
+  (`variant_view.CHECKLIST_FIXES`: move past the first take, add the unstated consequence, a named actor's action by a
+  date, a contested forecast, a rival that predicts differently, the reader, the vehicle and decider, the base rate).
+  The rewrite is re-checked by the code's rules and the outside judge; it joins the pool as its own candidate only
+  with no more rule problems and fewer failed answers; the original stays; rated earlier ideas are never rewritten.
+  One writer call (+ up to two thesis-shortening calls) and one outside-judge call per story; `fresh_run` counts it.
+  `EVENT_INTELLIGENCE_UPGRADE=0` turns it off.
+- R24 `services/enforcer_record.py`: found cases are kept in data/enforcer_records.json by enforcer, reused for 7 days
+  without a search, merged with newer finds; a blind run neither writes it nor sees later cases from it.
+- Bug check: `fresh_run`'s worst case now counts the enforcer lookup's possible second (no-search) pass.
+- Tests: conftest puts the enforcer record in a per-test temporary folder.
+- Results: requirements check all pass (R1-R7, R9, R12-R24); break-it 37 of 37 caught (it found one R21 removal no
+  longer caught after the blind-cutoff code moved; the removal now targets the new code); new tests failed on
+  v13.50; full suite no new failures.
+- The lock file (tests/acceptance/LOCK.sha256) is NOT in this package: the owner reviews the test and requirement
+  changes and runs `python tools/acceptance_lock.py --update` herself.
+
+## v13.51.1 (25 Dec 2026) - the same-remedy precedent always reaches the writer
+- Found by the commit check on the owner's laptop: the R22 test passed in the workspace but failed there, because
+  her 21-case library (data/case_library.jsonl) pushed the FTC's 2023 Meta launch-pause precedent to 6th place for
+  the Texas story; three general compliance-monitor cases filled the top 3, so the writer never saw the one
+  precedent for the same remedy. A real bug, not only a test problem.
+- `case_library.retrieve`: a case tagged with the remedy the story asks for (`remedy-<key>`) is always kept, in place
+  of the weakest other case, whatever its similarity (also below the embeddings floor).
+- The R22 tests now build their own library (six stronger-scoring monitor cases plus the seed) instead of depending
+  on the local data file; one checks the word path, one the embeddings path.
+- Results: requirements check all pass; break-it 38 of 38 caught; full suite no new failures.

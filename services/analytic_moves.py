@@ -378,14 +378,35 @@ def instruction(move: str) -> str:
     return (f"MOVE: {move} ({entry['source']}). {entry['instruction']}\n{STRUCTURE}")
 
 
-def cases_block(cases: Sequence[Mapping[str, Any]]) -> str:
+def _outcome_text(case: Mapping[str, Any], today: str = "") -> str:
+    """v13.50: the outcome with its duration - "after N days" when decided, "still pending after N days (since
+    DATE)" when not. Before, a pending case printed "after ? days", so the writer never saw that the FTC's 2023
+    launch-pause demand against Meta was still undecided 20 months later."""
+    from datetime import date
+    outcome = str(case.get("outcome") or "not recorded")
+    days = case.get("time_to_outcome_days")
+    if days not in (None, ""):
+        return f"{outcome} after {days} days"
+    start = str(case.get("filed_date") or "")[:10]
+    if start and not str(case.get("outcome_date") or "").strip():
+        try:
+            elapsed = (date.fromisoformat(today[:10] or date.today().isoformat()) - date.fromisoformat(start)).days
+            return f"{outcome}; still pending after {elapsed} days (since {start})"
+        except ValueError:
+            pass
+    return outcome
+
+
+def cases_block(cases: Sequence[Mapping[str, Any]], today: str = "") -> str:
     if not cases:
         return ""
     lines = ["PAST CASES (curated library; cite the case ID; outcomes and durations are recorded facts):"]
     for case in cases:
         lines.append(f"- {case.get('case_id')}: {case.get('name')} ({case.get('jurisdiction')}, {case.get('year')}) - "
                      f"theory: {case.get('legal_theory')}; mechanism: {', '.join(case.get('mechanism_tags') or [])}; "
-                     f"outcome: {case.get('outcome')} after {case.get('time_to_outcome_days') or '?'} days")
+                     f"outcome: {_outcome_text(case, today)}"
+                     + (f"; what happened: {str(case.get('key_holding'))[:400]}" if case.get("key_holding") else "")
+                     + (f"; how it differs: {str(case.get('disanalogy_notes'))[:200]}" if case.get("disanalogy_notes") else ""))
     return "\n".join(lines)
 
 

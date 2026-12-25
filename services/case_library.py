@@ -96,8 +96,31 @@ def retrieve(story_text: str, cases: Sequence[Mapping[str, Any]] | None = None, 
         floor = float(os.getenv("EVENT_INTELLIGENCE_CASE_MIN_SIMILARITY", "") or (0.55 if embed is not None else 0.0))
     except ValueError:
         floor = 0.55 if embed is not None else 0.0
-    return [dict(case, similarity=round(float(score), 3)) for score, case in ranked[:k]
-            if float(score) > 0 and float(score) >= floor]
+    out = [dict(case, similarity=round(float(score), 3)) for score, case in ranked[:k]
+           if float(score) > 0 and float(score) >= floor]
+    # v13.51.1 (bug found on the owner's 21-case library, 25 Dec): for the Texas evaluator story the one precedent
+    # for the SAME remedy - the FTC's 2023 proposal to gate Meta's launches on an assessor - ranked 6th by words and
+    # never reached the writer; three general compliance-monitor cases filled the top 3. A case tagged with the
+    # remedy the story itself asks for (remedy-<key>, services/remedy_tracker.REMEDY_WORDS) is always kept, in place
+    # of the weakest other case, whatever its similarity.
+    try:
+        from services import remedy_tracker
+        key = remedy_tracker.remedy_key_of(story_text)
+    except Exception:
+        key = ""
+    tag = "remedy-" + key.replace("_", "-") if key else ""
+    if tag:
+        same = [dict(case, similarity=round(float(score), 3), same_remedy=True) for score, case in ranked
+                if tag in (case.get("mechanism_tags") or [])][:2]
+        kept_ids = {c["case_id"] for c in out}
+        for case in same:
+            if case["case_id"] in kept_ids:
+                continue
+            others = [c for c in out if not c.get("same_remedy")]
+            if len(out) >= k and others:
+                out.remove(others[-1])
+            out.append(case)
+    return out
 
 
 def base_rate(cases: Sequence[Mapping[str, Any]], outcome_word: str) -> dict[str, Any]:

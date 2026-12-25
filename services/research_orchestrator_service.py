@@ -18317,6 +18317,8 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
         # v13.44: + the same-remedy status lookups and the authority-status lookups (both on this helper)
         from services import authority_status, remedy_tracker
         lawsuit += remedy_tracker.MAX_STATUS_LOOKUPS + authority_status.MAX_LOOKUPS
+        from services import enforcer_record   # v13.50: the enforcer's track record, one call a legal story
+        lawsuit += enforcer_record.MAX_LOOKUPS
         # v13.46: each consensus angle is searched consensus_repeats() times
         return len(cls.CONSENSUS_ANGLES) * cls.consensus_repeats() + timeline + max(lawsuit, 1)
 
@@ -19097,6 +19099,7 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                 earlier["metadata"]["exploration_combination"] = list(view.get("labels") or [])   # v13.48: its story
                 pool.append(earlier)
             self._checklist_pool(pool, view)   # v13.49: atomic yes/no checks from the owner's rejection reasons
+            self._upgrade_best(pool, view, rule_problems, repair_lines)   # v13.51: one checklist-led rewrite
             self._save_drafts(pool, view)   # v13.48: every draft with its checks, for free replays
             ordered = quality_rank.rank(pool, quality_rank.load_learner())
             ranked = quality_rank.select(ordered)
@@ -19174,6 +19177,54 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
             result = checklist_judge.judge(_clean(item.get("insight") or item.get("text")), obvious, legal,
                                            outside_judge.ask)
             item["metadata"] = dict(meta, checklist=result)
+
+    def _upgrade_best(self, pool: list[dict[str, Any]], view: Mapping[str, Any], rule_problems, repair_lines) -> None:
+        """v13.51 (REQUIREMENTS.md R23; doc "From meh to good", 25 Dec): the story's best new draft that failed
+        checklist questions gets ONE rewrite aimed at exactly those failures (variant_view.CHECKLIST_FIXES). The
+        rewrite is checked again in full - the code's rule checks and the outside judge's checklist - and joins the
+        pool as its own candidate only when it has no more rule problems AND fewer failed checklist answers; the
+        original stays, so nothing good is lost. Unlike "evolve the winner" (off since v13.49), the trigger and the
+        test are outside signals (Huang et al., ICLR 2024: self-correction helps only with external feedback).
+        One writer call (+ up to two thesis-shortening calls) and one outside-judge call per story. Never raises."""
+        from services import checklist_judge, quality_rank
+        if os.getenv("EVENT_INTELLIGENCE_UPGRADE", "1").strip().casefold() in {"0", "false", "no"}:
+            return
+        try:
+            fresh = [i for i in pool if not _as_mapping(i.get("metadata")).get("from_earlier_run")
+                     and not _as_mapping(i.get("metadata")).get("upgraded_from")]
+            failing = [i for i in fresh if _as_mapping(_as_mapping(i.get("metadata")).get("checklist")).get("checked")
+                       and _as_mapping(_as_mapping(i.get("metadata")).get("checklist")).get("bad")]
+            if not failing:
+                return
+            target = quality_rank.rank(failing)[0]
+            original = next(i for i in failing if _clean(i.get("insight")) == _clean(target.get("insight")))
+            meta = _as_mapping(original.get("metadata"))
+            bad = list(_as_mapping(meta.get("checklist")).get("bad") or [])
+            repaired = self._variant_repair(dict(original), [f"checklist:{b}" for b in bad], repair_lines)
+            if repaired is None or _clean(repaired.get("insight")) == _clean(original.get("insight")):
+                return
+            new_problems = rule_problems(repaired)
+            old_problems = [p for p in (meta.get("variant_structure") or []) if p not in {"ok", "premortem_risk_in_evidence"}]
+            new_meta = {k: v for k, v in _as_mapping(repaired.get("metadata")).items() if k != "checklist"}
+            new_meta.update(variant_structure=new_problems or ["ok"], upgraded_from=_clean(original.get("insight"))[:300],
+                            upgrade_targets=bad)
+            try:
+                from services import quality_scorecard
+                new_meta["rubric"] = quality_scorecard.score_candidate(new_meta, new_problems,
+                                                                       _clean(repaired.get("insight")))
+            except Exception:
+                new_meta["rubric"] = meta.get("rubric")
+            candidate = dict(repaired, metadata=new_meta)
+            self._checklist_pool([candidate], view)
+            new_bad = _as_mapping(_as_mapping(candidate.get("metadata")).get("checklist")).get("bad")
+            checked = _as_mapping(_as_mapping(candidate.get("metadata")).get("checklist")).get("checked")
+            accepted = bool(checked) and len(new_problems) <= len(old_problems) and len(new_bad or []) < len(bad)
+            logger.info("upgrade=%s", json.dumps({"targets": bad, "new_failed": new_bad, "rule_problems_before":
+                                                  len(old_problems), "after": len(new_problems), "accepted": accepted}))
+            if accepted:
+                pool.append(candidate)
+        except Exception as error:
+            logger.info("upgrade failed: %s", type(error).__name__)
 
     def _save_drafts(self, pool: Sequence[Mapping[str, Any]], view: Mapping[str, Any]) -> None:
         """v13.48 (REQUIREMENTS.md R9): every draft of a story - passed, held back, dropped, earlier best - with its

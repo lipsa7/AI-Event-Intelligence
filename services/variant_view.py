@@ -302,8 +302,9 @@ ANALOGY_RULES = (
 # a routine filing. PRISM (ACL 2026): telling the model WHAT to analyse beats more reasoning paths.
 LEGAL_FORECAST_RULES = (
     " COURT OR AGENCY STORY: name the procedural vehicle (petition, injunction, motion, order) and who decides it "
-    "(the court, judge or agency); state how often that kind of request succeeds, from the BASE RATES or PAST CASES "
-    "blocks, and argue the specific deviation from it; forecast the next CONTESTED decision and its date window - "
+    "(the court, judge or agency); state how often that kind of request succeeds, from the ENFORCER'S TRACK RECORD, "
+    "PAST CASES or BASE RATES blocks (how this plaintiff's cases usually end, and how the same remedy fared "
+    "elsewhere), and argue the specific deviation from it; forecast the next CONTESTED decision and its date window - "
     "never a filing a party controls or a step the schedule already makes near-certain.")
 LEGAL_RULES = (
     " LEGAL MECHANISM: fill variant_perception.legal_chain = {\"hook\":\"the statute or legal theory\","
@@ -537,6 +538,15 @@ def focus_line(move: str, view: Mapping[str, Any] | None = None) -> str:
             + " below (other blocks are background); a move that only restates the headline is not wanted.")
 
 
+def _as_of_day() -> str:
+    """v13.50: "today" for durations in the prompt - the blind run's as-of date, so a replay never sees later days."""
+    try:
+        from services import blind_mode
+        return (blind_mode.as_of() or "")[:10] if blind_mode.on() else ""
+    except Exception:
+        return ""
+
+
 def obvious_block(view: Mapping[str, Any] | None) -> str:
     """v13.49 (research report of 24 Dec, plan step 3): the takes fresh models write from the bare news, shown to the
     writer as already said - before, they were only used to rank drafts AFTER writing, so the writer never saw the
@@ -615,7 +625,7 @@ def move_instruction(view: Mapping[str, Any], move: str, fact_ids: Sequence[str]
     blocks = [examples,
               ("WHAT INFORMED READERS ALREADY BELIEVE (do not restate it):\n" + listed) if listed else "",
               obvious_block(view),                                  # v13.49: what any model writes from the news
-              analytic_moves.cases_block((view or {}).get("cases") or []),
+              analytic_moves.cases_block((view or {}).get("cases") or [], _as_of_day()),
               analytic_moves.earlier_block((view or {}).get("earlier_theses") or []),
               reader_block(),                                       # v13.34: one reader, one decision
               _clean_block((view or {}).get("filings_block")),     # v13.33: the court documents themselves
@@ -630,6 +640,7 @@ def move_instruction(view: Mapping[str, Any], move: str, fact_ids: Sequence[str]
               _clean_block((view or {}).get("parallel_block")),    # v13.34: parallel cases side by side
               _clean_block((view or {}).get("actor_block")),       # v13.34: who is acting and why
               _clean_block((view or {}).get("remedy_block")),       # v13.44: same remedy asked elsewhere
+              _clean_block((view or {}).get("enforcer_block")),     # v13.50: how this enforcer's cases ended
               _clean_block((view or {}).get("authority_block")),    # v13.44: standing of the law and rulings
               _clean_block((view or {}).get("unverified_block")),  # v13.37.3: unopened pages, context only
               _clean_block((view or {}).get("timeline_block")),   # v13.32.2: story so far
@@ -1333,7 +1344,31 @@ NEEDS_TEXT = {
 }
 
 
+# v13.51 (REQUIREMENTS.md R23): what each failed checklist answer asks the rewrite to do - the upgrade steps of
+# "From meh to good" (doc of 25 Dec), triggered by the outside judge's answers, never by the writer judging itself
+CHECKLIST_FIXES = {
+    "first_objection": "it makes the first point any practitioner would raise; keep the facts but move past it - "
+                       "contradict that standard take with a fact from these records, or extend it with a step it misses",
+    "restates_source": "it restates the sources; add the consequence the sources do not state, for a named actor",
+    "in_obvious_takes": "its main claim is one of the takes already written about this news; contradict or extend "
+                        "it with a fact from these records",
+    "filing_detail": "rest the claim on a specific detail of a primary document in the records (the requested "
+                     "relief, a date, a named official, a docket entry, a clause), not the headline",
+    "named_consequence": "say who must do what differently, and by when",
+    "contested_forecast": "forecast a contested decision whose outcome is genuinely uncertain (a ruling, a "
+                          "settlement term), not a filing a party controls; give its probability from the base rate",
+    "rival_differs": "give a rival explanation that predicts a different observable outcome",
+    "reader_action": "name which kind of reader should act on this and what they should do",
+    "vehicle_and_decider": "name the procedural vehicle (petition, injunction, motion, order) and who decides it",
+    "base_rate_or_precedent": "state how often this kind of request succeeds, or how the enforcer's past cases or "
+                              "the same remedy elsewhere ended (ENFORCER'S TRACK RECORD, PAST CASES), and argue "
+                              "the deviation",
+}
+
+
 def need_text(code: str) -> str:
+    if code.startswith("checklist:") and code.split(":", 1)[1] in CHECKLIST_FIXES:   # v13.51
+        return CHECKLIST_FIXES[code.split(":", 1)[1]]
     if code in NEEDS_TEXT:
         return NEEDS_TEXT[code]
     head = code.split(":", 1)[0]

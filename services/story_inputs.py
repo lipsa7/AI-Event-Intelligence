@@ -188,6 +188,17 @@ def build(orch: Any, labels: Sequence[str], rows: Sequence[Any], analysis: Seque
                 view["remedy_receipt"] = dict(receipt, rows=len(remedy_rows),
                                               same_remedy=sum(1 for r in remedy_rows if r.get("same_remedy")))
                 logger.info("remedy_tracker=%s", json.dumps(view["remedy_receipt"], ensure_ascii=False))
+        # v13.50 (REQUIREMENTS.md R21): how this enforcer's past cases against large companies ended - the base
+        # rate an expert starts from (services/enforcer_record.py); one grounded call, legal stories only
+        from services import enforcer_record
+        if enforcer_record.on() and variant_view.is_legal_story(view):
+            who, enforcer_rows, receipt = enforcer_record.lookup(own_text, answer, as_of, cutoff)
+            if enforcer_rows:
+                view["enforcer_rows"] = enforcer_rows
+                view["enforcer_block"] = enforcer_record.block(who, enforcer_rows)
+                extra_records += enforcer_record.records(who, enforcer_rows)
+            view["enforcer_receipt"] = receipt
+            logger.info("enforcer_record=%s", json.dumps(receipt, ensure_ascii=False, default=str))
         if authority_status.on() and variant_view.is_legal_story(view):
             auths = [a for a in authority_status.mentioned(own_text)
                      if not cutoff or _clean(a.get("as_of"))[:10] <= cutoff]

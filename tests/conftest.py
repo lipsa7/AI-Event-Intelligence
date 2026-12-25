@@ -146,3 +146,10 @@ def _no_outside_judge_in_tests(monkeypatch):
                         list(outside_judge._CACHE.get("models") or []))
     yield
     outside_judge.reset()
+
+
+@pytest.fixture(autouse=True)
+def _enforcer_cache_in_tmp(monkeypatch, tmp_path):
+    """v13.51: the enforcer's saved cases (services/enforcer_record.py) go to a fresh folder per test, never to
+    data/ and never shared between tests."""
+    monkeypatch.setenv("EVENT_INTELLIGENCE_ENFORCER_CACHE", str(tmp_path / "enforcer_records.json"))
