@@ -94,8 +94,11 @@ _AG_STATE = re.compile(r"\b(" + _US_STATES + r")(?:'s)?\s+(?:attorney general|At
 # government in most news ("Washington accused Beijing"), so it counts only as "State of Washington"/"Washington State"
 # v13.51.5 (review session + own pass): "files" is too often documents ("Texas files show"); "accused of" / "sued by"
 # / "accused by" make the state the defendant ("Florida accused of rushing the law", "Texas sued by Meta")
+# v13.52.2 (own bug check): "files"/"petitions" count only before what is filed ("Texas files suit", "Texas
+# petitions the court") - "Texas petitions show support" is a noun; "Texas files suit against Meta" found nobody
 _PARTY_VERBS = (r"(?:sues|sued(?!\s+(?:by|over\s+its)\b)|filed(?!\s+by\b)|is suing|has sued|brings|brought|"
-                r"petitions|petitioned|accuses|accused(?!\s+(?:of|by)\b))")
+                r"files(?=\s+(?:suit|a|an|its|lawsuit|complaint|petition|charges)\b)|"
+                r"petitions(?=\s+(?:the|a|an)\b)|petitioned|accuses|accused(?!\s+(?:of|by)\b))")
 _STATE_PARTY = re.compile(r"\b(?:the\s+)?State\s+of\s+(" + _US_STATES + r")\s+(?:" + _PARTY_VERBS + r"|v\.?(?=\s)|vs\.?(?=\s))"
                           r"|\b(?!Washington\b)(" + _US_STATES + r")\s+" + _PARTY_VERBS + r"\b"
                           r"|\bWashington\s+State\s+" + _PARTY_VERBS + r"\b")

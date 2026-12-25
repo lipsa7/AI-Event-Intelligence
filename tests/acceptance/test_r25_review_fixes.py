@@ -133,6 +133,7 @@ def test_the_state_of_washington_suing_still_counts():
     "Texas sued by Meta over its new age-check law",
     "Utah accused by tech groups of violating the First Amendment",
     "A complaint against the State of Ohio filed by residents of Columbus",
+    "Texas petitions show support for the bill",
 ])
 def test_a_state_accused_or_sued_is_not_the_enforcer(text):
     from services import enforcer_record
@@ -144,6 +145,8 @@ def test_a_state_accused_or_sued_is_not_the_enforcer(text):
     ("Texas accused OpenAI of misleading parents", "Texas Attorney General"),
     ("Texas sued Meta on Monday", "Texas Attorney General"),
     ("The State of Texas filed a petition", "Texas Attorney General"),
+    ("Texas files suit against Meta", "Texas Attorney General"),
+    ("Texas petitions the court to halt the release", "Texas Attorney General"),
 ])
 def test_a_state_that_sues_still_counts(text, expected):
     from services import enforcer_record

@@ -2159,3 +2159,15 @@ mind. Each fix has a test that failed on v13.51.1 (R25).
 - `tools/fresh_run.py` prints the SEARCH CHECK lines too (only try_variants did).
 - Results: new tests failed on v13.52 and pass; requirements check all pass; break-it 56 of 56 caught; full suite no
   new failures. No paid call added.
+
+## v13.52.2 (25 Dec 2026) - own whole-code bug check after v13.52.1
+- Replay broke (v13.52): an answer with no sources was left out of the replay record, so replaying that run raised
+  ReplayMiss and failed the stage like an outage - and the filing search reads filing addresses from an answer's
+  text - so a replay no longer reproduced its run. The FINAL answer (after the retries) is now always recorded.
+- The plain search's short query was cut from the question with the blind-run suffix appended; it now uses the
+  question alone (the plain search adds its own suffix). Checked: blind runs were already safe there
+  (_search_live drops blocked sources) - a test now guards it.
+- Who is suing: "Texas files suit against Meta" found nobody (v13.51.5 dropped "files" entirely); "Texas petitions
+  show support" counted as suing. "files"/"petitions" now count only as verbs before what is filed.
+- Results: new tests failed on v13.52.1 (3 cases) and pass; requirements check all pass; break-it 58 of 58 caught;
+  full suite no new failures. No paid call added.

@@ -80,19 +80,37 @@ def test_a_searched_answer_is_not_asked_again(monkeypatch):
     assert len(calls) == 1 and out["searched"] is True and out["step"] == "first try"
 
 
-def test_never_searched_is_counted_reported_and_not_recorded(monkeypatch, tmp_path):
+def test_never_searched_is_counted_reported_and_replayable(monkeypatch, tmp_path):
+    # v13.52.2: the final answer is recorded even with no sources, so a replay reproduces the run instead of
+    # failing the stage with ReplayMiss (v13.52 left it out)
     helper, calls = _helper([_response("RESULT | x")] * 4, monkeypatch)
     monkeypatch.setenv("EVENT_INTELLIGENCE_RECORD", "1")
-    monkeypatch.setenv("EVENT_INTELLIGENCE_REPLAY_DIR", str(tmp_path))
     from services import replay_cache
-    saved = []
-    monkeypatch.setattr(replay_cache, "put", lambda *a, **k: saved.append(a))
+    saved = {}
+    monkeypatch.setattr(replay_cache, "put", lambda kind, k, answer, prompt="": saved.__setitem__(k, answer))
     out = helper.answer("q about Paxton cases")
     assert out["searched"] is False and not out["links"] and len(calls) == 4
-    assert not [a for a in saved if a and a[0] == "grounded" and "grounded-answer" in str(a)], "an answer with no sources was recorded"
-    assert not any(isinstance(a[2], dict) and a[2].get("text") == "RESULT | x" for a in saved)
+    assert any(isinstance(v, dict) and v.get("text") == "RESULT | x" for v in saved.values())
     line = grounded_search.search_check_line()
     assert line.startswith("WARNING") and "0 of 1" in line and "NO SOURCES (never searched)" in line
+    monkeypatch.setenv("EVENT_INTELLIGENCE_RECORD", "0")
+    monkeypatch.setenv("EVENT_INTELLIGENCE_REPLAY", "1")
+    monkeypatch.setattr(replay_cache, "get", lambda kind, k: saved[k])
+    assert helper.answer("q about Paxton cases")["text"] == "RESULT | x"   # replayed, no ReplayMiss, no call
+    assert len(calls) == 4
+
+
+def test_a_blind_run_never_sees_a_blocked_source_from_the_plain_search(monkeypatch):
+    snippet = "Texas reached a settlement with Google."
+    helper, calls = _helper([_response(ROW)] * 3 + [_response(snippet, "https://blocked.example/a")], monkeypatch)
+    from services import blind_mode
+    monkeypatch.setattr(blind_mode, "on", lambda: True)
+    monkeypatch.setattr(blind_mode, "blocked_sites", lambda: ["blocked.example"])
+    monkeypatch.setattr(blind_mode, "is_blocked", lambda s, sites: "blocked.example" in str(s.get("url")))
+    monkeypatch.setattr(grounded_search, "_blind_suffix", lambda: "")
+    out = helper._answer_live("list Paxton's cases")
+    assert not out.get("links") and not any(seg.get("sources") for seg in out.get("supported") or [])
+    assert out.get("step") != "plain search"
 
 
 def test_the_budget_counts_the_retries(monkeypatch):

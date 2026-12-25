@@ -432,11 +432,10 @@ class GeminiGroundedSearch:
         from services import replay_cache
         if replay_cache.mode():
             k = replay_cache.key("grounded-answer", self.model_name, prompt, _blind_suffix())
-            if replay_cache.mode() == "record":   # v13.52 (R26): an answer with no sources is not recorded for replay
-                out = self._answer_live(prompt, timeout_seconds=timeout_seconds)
-                if out.get("links") or out.get("supported"):
-                    replay_cache.put("grounded", k, out, prompt)
-                return out
+            # v13.52.2 (own bug check): the FINAL answer is recorded even with no sources. Leaving it out (v13.52) made
+            # a replay raise ReplayMiss, which fails the stage like an outage - and the filing search reads filing
+            # addresses from an answer's text - so a replay no longer reproduced its run. The retries run before
+            # recording, so what is recorded is already the best the run got.
             return replay_cache.wrap("grounded", k, lambda: self._answer_live(prompt, timeout_seconds=timeout_seconds), prompt)
         return self._answer_live(prompt, timeout_seconds=timeout_seconds)
 
@@ -491,6 +490,7 @@ class GeminiGroundedSearch:
         prompt = _clean(prompt)
         if not prompt or not self.available:
             return {"text": "", "supported": [], "links": [], "status": "unavailable"}
+        question = prompt   # v13.52.2: the plain search adds its own blind suffix
         prompt += _blind_suffix()   # v13.35: blind runs - as-of date and blocked sites
         timeout = float(timeout_seconds or self.DEFAULT_TIMEOUT_SECONDS * 2)
         ANSWER_STATS["asked"] += 1
@@ -521,8 +521,8 @@ class GeminiGroundedSearch:
                     response, used_model, step = again, model, label
                     break
             else:
-                fallback = self._plain_search_answer(prompt, timeout)
-                if fallback is not None:
+                fallback = self._plain_search_answer(question, timeout)
+                if fallback is not None:   # (blind runs: _search_live already drops blocked sources)
                     _count_step("plain search")
                     _log_step(prompt, "plain search", True)
                     return fallback

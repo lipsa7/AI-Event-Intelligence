@@ -405,16 +405,16 @@
    "id": "R26",
    "what": "no plain-search last step",
    "file": "services/grounded_search.py",
-   "find": "                fallback = self._plain_search_answer(prompt, timeout)",
+   "find": "                fallback = self._plain_search_answer(question, timeout)",
    "replace": "                fallback = None",
    "test": "tests/acceptance/test_r26_search_ran.py"
   },
   {
    "id": "R26",
-   "what": "record answers with no sources for replay",
+   "what": "leave answers with no sources out of the replay record",
    "file": "services/grounded_search.py",
-   "find": "                if out.get(\"links\") or out.get(\"supported\"):",
-   "replace": "                if True:",
+   "find": "            return replay_cache.wrap(\"grounded\", k, lambda: self._answer_live(prompt, timeout_seconds=timeout_seconds), prompt)",
+   "replace": "            out = self._answer_live(prompt, timeout_seconds=timeout_seconds) if replay_cache.mode() == \"record\" else replay_cache.get(\"grounded\", k)\n            if replay_cache.mode() == \"record\" and (out.get(\"links\") or out.get(\"supported\")):\n                replay_cache.put(\"grounded\", k, out, prompt)\n            return out",
    "test": "tests/acceptance/test_r26_search_ran.py"
   },
   {
@@ -448,6 +448,22 @@
    "find": "            print(_gs.search_check_line())\n",
    "replace": "            pass\n",
    "test": "tests/acceptance/test_r26_search_ran.py"
+  },
+  {
+   "id": "R25",
+   "what": "'files suit' not counted as suing",
+   "file": "services/enforcer_record.py",
+   "find": "files(?=\\s+(?:suit|a|an|its|lawsuit|complaint|petition|charges)\\b)|",
+   "replace": "",
+   "test": "tests/acceptance/test_r25_review_fixes.py"
+  },
+  {
+   "id": "R25",
+   "what": "'petitions' as a noun counted as suing",
+   "file": "services/enforcer_record.py",
+   "find": "petitions(?=\\s+(?:the|a|an)\\b)|",
+   "replace": "petitions|",
+   "test": "tests/acceptance/test_r25_review_fixes.py"
   }
  ]
 }
