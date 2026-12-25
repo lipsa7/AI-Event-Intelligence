@@ -38,13 +38,18 @@ def test_a_6_and_a_5_are_shown_and_the_4_is_not():
     assert [i["insight"] for i in shown] == ["earlier best", "x"]
 
 
-def test_while_quality_cannot_be_estimated_the_top_two_by_checks_and_the_rated_6_are_shown():
+def test_while_quality_cannot_be_estimated_a_rated_6_is_shown_without_unrated_drafts():
+    # v13.48 (replaces v13.47's "top two by checks plus the rated 6"): the 14 Dec replay showed the 4/10 next to
+    # the 6/10, because checks cannot tell an unrated 4 from a 5. With a rated 6 on the story, unrated drafts are
+    # saved for rating, not shown (REQUIREMENTS.md R1; tests/acceptance/test_r1_show_rule.py).
     learner = quality_rank.Learner(RATED)     # 4 ratings: not useful
     six = {"insight": "earlier best", "metadata": {"from_earlier_run": "2026-11-23", "review_score": 6}}
     a, b, c = item("a", rubric=0.9), item("b", rubric=0.8), item("c", rubric=0.7)
     shown = quality_rank.shown([c, b, a, six], learner=learner)
-    assert [i["insight"] for i in shown] == ["earlier best", "a", "b"]
-    assert all(quality_rank._meta(i)["quality_rank"]["basis"] in {"rating", "checks"} for i in shown)
+    assert [i["insight"] for i in shown] == ["earlier best"]
+    alone = quality_rank.shown([c, b, a], learner=learner)   # no rated idea: the top unrated one, by checks
+    assert [i["insight"] for i in alone] == ["a"]
+    assert quality_rank._meta(alone[0])["quality_rank"]["basis"] == "checks"
 
 
 def test_always_at_least_one_and_truth_failures_never_first():

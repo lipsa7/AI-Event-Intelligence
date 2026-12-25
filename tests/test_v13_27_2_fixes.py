@@ -27,7 +27,13 @@ def test_two_per_story_go_on_and_the_rest_are_drafts(monkeypatch):
     service = S.__new__(S)
     texts = [f"Lens {n}: OpenAI told Australia 3 months late, so a deadline follows." for n in range(4)]
     entry = {}
-    kept = service._variant_select([_cand(t) for t in texts], {}, entry, [])
+    # 25 Dec 2026: the deadline was fixed at 22 Nov + 40 days, so from late December the real-clock window check
+    # ("call_horizon_6_days") dropped the drafts - a clock-dependent test, not a code change. Relative to today now.
+    now = datetime.now(timezone.utc)
+    cands = [_cand(t) for t in texts]
+    for c in cands:
+        c["forecast_contract"]["deadline"] = (now + timedelta(days=40)).isoformat()
+    kept = service._variant_select(cands, {}, entry, [])
     assert [k["insight"] for k in kept] == texts[:2]
     assert [d["insight"] for d in entry["variant_dropped"]] == texts[2:]
     assert all(d["problems"] == ["ranked_below_slot_top"] for d in entry["variant_dropped"])

@@ -18562,6 +18562,11 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                                                         ensure_ascii=False))
         except Exception as error:
             logger.info("gap probes failed: %s", type(error).__name__)
+        try:   # v13.49 (REQUIREMENTS.md R15): the writer sees the obvious takes it must beat (made once per story)
+            if not view.get("obvious_takes"):
+                view["obvious_takes"] = [t for t in self._story_predictions(view) if _clean(t)][:6]
+        except Exception as error:
+            logger.info("obvious takes failed: %s", type(error).__name__)
         logger.info("variant_consensus=%s", json.dumps({
             "developments": list(labels)[:3], "claims": len(view.get("claims") or []),
             "independent_sources": [c.get("independent_sources") for c in view.get("claims") or []],
@@ -19032,7 +19037,11 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
         entry["variant_downgraded"] = len(downgraded)
         if len(kept) > 1 and judge is not None:
             kept = variant_view.tournament(kept, view, ask=judge)
-        if kept and judge is not None and os.getenv("EVENT_INTELLIGENCE_EVOLVE", "1").strip() not in {"0", "false", "no"}:
+        # v13.49 (REQUIREMENTS.md R17; research report of 24 Dec): off by default. An improvement pass with no outside
+        # signal does not reliably help and can make output worse (Huang et al., ICLR 2024, "LLMs cannot self-correct
+        # reasoning yet"); it cost one Pro call per story. Repairs triggered by a failed check stay on.
+        # EVENT_INTELLIGENCE_EVOLVE=1 turns it back on for an A/B test.
+        if kept and judge is not None and os.getenv("EVENT_INTELLIGENCE_EVOLVE", "0").strip() in {"1", "true", "yes"}:
             kept[0] = self._evolve_winner(kept[0], kept[1] if len(kept) > 1 else None, view, rule_problems,
                                           repair_lines, lines, judge, entry)
         # v13.28.2: with no outside judge there is no tournament, so the slot's top two were simply the
@@ -19085,12 +19094,17 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
             earlier = quality_rank.earlier_best_item(" ".join([_clean(l) for l in view.get("labels") or []] + [
                 _clean(c.get("claim")) for c in view.get("claims") or [] if isinstance(c, Mapping)]))
             if earlier and not any(_clean(i.get("insight")) == earlier["insight"] for i in pool):
+                earlier["metadata"]["exploration_combination"] = list(view.get("labels") or [])   # v13.48: its story
                 pool.append(earlier)
+            self._checklist_pool(pool, view)   # v13.49: atomic yes/no checks from the owner's rejection reasons
+            self._save_drafts(pool, view)   # v13.48: every draft with its checks, for free replays
             ordered = quality_rank.rank(pool, quality_rank.load_learner())
             ranked = quality_rank.select(ordered)
             entry["quality_rank"] = [{"insight": _clean(i.get("insight"))[:900],
                                       "score10": _as_mapping(i.get("metadata"))["quality_rank"]["score10"],
                                       "basis": _as_mapping(i.get("metadata"))["quality_rank"]["basis"],
+                                      "different": _as_mapping(_as_mapping(i.get("metadata"))["quality_rank"].get("parts")).get("different"),
+                                      "checklist_bad": _as_mapping(_as_mapping(i.get("metadata"))["quality_rank"].get("parts")).get("checklist_bad"),
                                       "from_earlier_run": bool(_as_mapping(i.get("metadata")).get("from_earlier_run"))}
                                      for i in ordered]
             dropped = [i for i in ordered if not any(i is r or i == r for r in ranked)]
@@ -19136,6 +19150,54 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
         self.__dict__.setdefault("_run_kept_texts", []).extend(
             _clean(i.get("insight") or i.get("text")) for i in ranked[: self.VARIANT_KEEP])
         return [dict(k) for k in ranked[: self.VARIANT_KEEP]]
+
+    def _checklist_pool(self, pool: list[dict[str, Any]], view: Mapping[str, Any]) -> None:
+        """v13.49 (REQUIREMENTS.md R13): each new draft gets the checklist judge's yes/no answers
+        (services/checklist_judge.py) on the free outside judge, with the story's already-said takes (fresh models'
+        guesses from the bare news, and the consensus claims). Never raises; skipped when the judge is unavailable."""
+        from services import checklist_judge, outside_judge
+        if not checklist_judge.on():
+            return
+        try:
+            if not outside_judge.available():
+                return
+            obvious = list(self._story_predictions(view)) if hasattr(self, "_story_predictions") else []
+        except Exception:
+            obvious = []
+        obvious += [_clean(_as_mapping(c).get("claim")) for c in (view.get("claims") or [])][:5]
+        from services import variant_view
+        legal = variant_view.is_legal_story(view) or checklist_judge.is_legal(view)
+        for item in pool:
+            meta = _as_mapping(item.get("metadata"))
+            if meta.get("from_earlier_run") or _as_mapping(meta.get("checklist")).get("checked"):
+                continue
+            result = checklist_judge.judge(_clean(item.get("insight") or item.get("text")), obvious, legal,
+                                           outside_judge.ask)
+            item["metadata"] = dict(meta, checklist=result)
+
+    def _save_drafts(self, pool: Sequence[Mapping[str, Any]], view: Mapping[str, Any]) -> None:
+        """v13.48 (REQUIREMENTS.md R9): every draft of a story - passed, held back, dropped, earlier best - with its
+        checks, to data/drafts/drafts.jsonl. On 14 Dec only each story's winner was saved, so the selection could not
+        be replayed on the run's real drafts. Never raises; skipped in tests."""
+        override = os.getenv("EVENT_INTELLIGENCE_DRAFTS_DIR", "").strip()
+        if os.getenv("PYTEST_CURRENT_TEST") and not override:
+            return
+        try:
+            folder = Path(override) if override else Path(__file__).resolve().parents[1] / "data" / "drafts"
+            folder.mkdir(parents=True, exist_ok=True)
+            when = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            run_id = _clean(getattr(self, "_current_run_id", "") or self.__dict__.get("run_id", ""))
+            keep = ("rubric", "variant_structure", "semantic_novelty", "predictability", "from_earlier_run",
+                    "review_score", "checks_not_run", "exploration_combination", "checklist")
+            with (folder / "drafts.jsonl").open("a", encoding="utf-8") as handle:
+                for item in pool:
+                    meta = _as_mapping(item.get("metadata"))
+                    handle.write(json.dumps({"when": when, "run_id": run_id, "story": list(view.get("labels") or []),
+                                             "insight": _clean(item.get("insight") or item.get("text")),
+                                             "metadata": {k: meta.get(k) for k in keep if k in meta}},
+                                            ensure_ascii=False, default=str) + "\n")
+        except Exception as error:
+            logger.info("saving drafts failed: %s", type(error).__name__)
 
     def _story_predictions(self, view: Mapping[str, Any]) -> list[str]:
         """What fresh models say from the bare news, once per story (services/predictability.py). v13.42.4: shared

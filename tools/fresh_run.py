@@ -229,6 +229,12 @@ def estimate(stories: int) -> int:
     print(f"\nFree judges (Groq, {outside_judge.GROQ_DAILY_TOKENS:,} tokens a day per model, counted here per UTC day): "
           + (", ".join(f"{m} {n:,} tokens used" for m, n in sorted(tokens.items())) if tokens else "nothing used today")
           + ". After a run, data/groq_usage.json shows how many tokens it took.")
+    # v13.49: the checklist judge asks the hard outside judge once per new draft (services/checklist_judge.py)
+    from services import checklist_judge
+    if checklist_judge.on():
+        print(f"Checklist judge: about {stories * 8} more requests to {outside_judge.model()} "
+              "(one per draft, about 8 drafts a story); when the daily request cap is hit, drafts are ranked "
+              "without it (data/drafts/drafts.jsonl shows which were checked).")
     if requests:   # v13.46: Groq also caps REQUESTS a day per model (1,000; reported to drop to 100 from 14 Dec 2026)
         print("Groq requests used today: " + ", ".join(f"{m} {n:,}" for m, n in sorted(requests.items()))
               + " - check your limit on console.groq.com (Settings > Limits).")

@@ -1,0 +1,15 @@
+# v13.48.1: the owner's requirements checked on GitHub for every push, so a commit made with the local check
+# skipped (git commit --no-verify) or from a machine without the hook still gets checked. A failure shows a red X
+# on the commit and GitHub emails the owner. No API keys are used: the checks run on saved data, network blocked.
+name: owner requirements
+on: [push, pull_request]
+jobs:
+  requirements:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pytest numpy python-dotenv requests
+      - run: python tools/requirements_check.py

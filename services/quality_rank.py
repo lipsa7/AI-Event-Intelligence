@@ -21,9 +21,11 @@ How an idea is scored, 0-10 (every part is logged on the idea):
   each other open problem (at most 2).
 - an earlier run's best idea on the same story keeps its review score and is shown, marked, until a new one beats it.
 
-Shown (select): when quality can be estimated, every idea scoring at least SHOW_FLOOR (5), best first; while the
-learned part does not beat guessing, the top SHOW_MAX (2) by checks, plus any rated earlier idea at or above the
-floor; always at least one idea.
+Shown (select, per story): every idea whose quality is known - rated, the same idea as a rated one (v13.48), or
+estimated by a learner that beats guessing - and at or above SHOW_FLOOR (5), best first. v13.48: when such an idea
+exists, unrated ideas are saved for rating, not shown (an unrated 4 cannot be told from a 5: the 14 Dec replay showed
+the 4/10 next to the 6/10). When none exists, the top SHOW_MAX (1) unrated idea, labelled unrated. Never the same text
+twice; always at least one. REQUIREMENTS.md R1 and tests/acceptance/test_r1_show_rule.py pin this on real run data.
 """
 from __future__ import annotations
 
@@ -33,7 +35,10 @@ import re
 from collections import Counter
 from typing import Any, Mapping, Sequence
 
-VERSION = "quality-rank-v1"  # v13.47
+VERSION = "quality-rank-v2"  # v13.48
+# v13.48: a draft whose words match a rated idea this closely (TF-IDF cosine, or the same text) IS that idea - a
+# rerun often rewrites a draft only slightly - so it carries that rating instead of an estimate.
+SAME_IDEA = 0.9
 LABEL_SCORES = {"good": 8.0, "explanatory/speculative": 4.0, "generic restatement": 2.0}
 K = 5
 TRUTH_PREFIXES = ("legal_quote_not_in_source", "number_not_in_", "number_off_story", "cites_unknown_record",
@@ -101,6 +106,22 @@ class Learner:
         weight = sum(s for s, _ in sims)
         value = sum(s * self.rows[i][1] for s, i in sims) / weight
         return {"score": round(value, 2), "neighbours": len(sims), "similarity": round(sims[0][0], 3)}
+
+    def rated_match(self, text: str) -> dict[str, Any] | None:
+        """v13.48: the rated idea this text is (same text, or word cosine >= SAME_IDEA), with its rating."""
+        own = _clean(text).casefold()
+        if not own:
+            return None
+        target = self._vec(_words(text))
+        best = None
+        for i, v in enumerate(self.vecs):
+            row, rating = self.rows[i]
+            same = _clean(row.get("insight")).casefold()
+            prefix = len(same) >= 120 and len(own) >= 120 and (own.startswith(same[:120]) or same.startswith(own[:120]))
+            sim = 1.0 if (same == own or prefix) else self._cos(target, v)
+            if sim >= SAME_IDEA and (best is None or sim > best["similarity"]):
+                best = {"score": float(rating), "no": _clean(row.get("no")), "similarity": round(sim, 3)}
+        return best
 
     def useful(self) -> bool:
         """v13.47: the learned score counts only when it beats always guessing the commoner rating on ideas it was
@@ -170,6 +191,13 @@ def score(item: Mapping[str, Any], learner: Learner | None = None) -> dict[str, 
         return {"score10": value, "parts": {"review": value}, "truth_failed": False, "basis": "rating"}
     parts: dict[str, Any] = {}
     learner = learner or load_learner()
+    problems = problems_of(item)
+    truth = [p for p in problems if p.startswith(TRUTH_PREFIXES)]
+    same = learner.rated_match(_clean(item.get("insight") or item.get("text")))
+    if same:   # v13.48: an idea already rated keeps its rating (owner's scale), whatever its checks say
+        return {"score10": same["score"], "parts": {"review": same["score"], "same_as_rated_row": same["no"],
+                                                    "similarity": same["similarity"], "problems": problems},
+                "truth_failed": bool(truth), "basis": "rating"}
     learned = learner.predict(_clean(item.get("insight") or item.get("text")))
     if learned:
         parts["learned_neighbours"] = learned["neighbours"]
@@ -181,17 +209,28 @@ def score(item: Mapping[str, Any], learner: Learner | None = None) -> dict[str, 
     diff = difference(meta)
     if diff is not None:
         parts["different"] = diff
-    available = [v for k, v in parts.items() if k in {"learned", "checks", "different"}]
+    # v13.49: the checklist judge (services/checklist_judge.py). Calibrated to the owner's labels and trusted
+    # (beats guessing on held-out labels) -> a quality estimate ("judged"); otherwise its share of good answers only
+    # helps order unrated ideas, like the checks.
+    checklist = meta.get("checklist") if isinstance(meta.get("checklist"), Mapping) else None
+    if checklist and checklist.get("checked"):
+        from services import checklist_calibration
+        judged = checklist_calibration.trusted_estimate(checklist)
+        if judged is not None:
+            parts["judged"] = judged
+        else:
+            parts["checklist"] = round(10 * float(checklist.get("share_good") or 0), 2)
+        parts["checklist_bad"] = list(checklist.get("bad") or [])
+    available = [v for k, v in parts.items() if k in {"learned", "checks", "different", "judged", "checklist"}]
     value = sum(available) / len(available) if available else 5.0
-    problems = problems_of(item)
-    truth = [p for p in problems if p.startswith(TRUTH_PREFIXES)]
     if truth:
         value -= 3.0
     value -= min(2.0, 0.5 * (len(problems) - len(truth)))
     parts["problems"] = problems
     # v13.47: what the number is. "learned+checks" is a quality estimate; "checks" is only how complete the idea is
     # (the rubric) - an idea rated 4 by a reader can score 8 on checks - so it is never shown as quality.
-    basis = "learned+checks" if "learned" in parts else "checks"   # "checks" includes "different" when measured
+    # "checks" includes "different" and an uncalibrated checklist when measured
+    basis = "learned+checks" if ("learned" in parts or "judged" in parts) else "checks"
     return {"score10": round(max(0.0, min(10.0, value)), 2), "parts": parts, "truth_failed": bool(truth),
             "basis": basis}
 
@@ -216,35 +255,80 @@ def rank(items: Sequence[Mapping[str, Any]], learner: Learner | None = None) -> 
 
 
 def max_unrated_shown() -> int:
-    """How many ideas to show when quality cannot be estimated yet (EVENT_INTELLIGENCE_SHOW_MAX, default 2)."""
+    """How many unrated ideas a story shows when its quality cannot be estimated and no idea on it is rated at or
+    above the floor (EVENT_INTELLIGENCE_SHOW_MAX, default 1 since v13.48 - each extra one is as likely a 4 as a 5)."""
     try:
-        return max(1, int(os.getenv("EVENT_INTELLIGENCE_SHOW_MAX", "") or 2))
+        return max(1, int(os.getenv("EVENT_INTELLIGENCE_SHOW_MAX", "") or 1))
     except ValueError:
-        return 2
+        return 1
+
+
+def _known(item: Mapping[str, Any]) -> bool:
+    return _meta(item)["quality_rank"]["basis"] in {"rating", "learned+checks"}
+
+
+def _dedupe(items: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    seen, out = set(), []
+    for i in items:
+        key = _clean(i.get("insight") or i.get("text")).casefold()
+        if key and key in seen:
+            continue
+        seen.add(key)
+        out.append(dict(i) if not isinstance(i, dict) else i)
+    return out
 
 
 def select(ordered: Sequence[Mapping[str, Any]], limit: int | None = None) -> list[dict[str, Any]]:
-    """From ranked items: when quality can be estimated (the learned score beats guessing, or the idea was rated),
-    those at or above the floor; when it cannot, the top max_unrated_shown() by checks - a floor on a completeness
-    score would hide or show ideas for the wrong reason. A rated earlier idea at or above the floor is always kept
-    (it stays until a new idea is RATED higher). At least one idea."""
-    ordered = [dict(i) for i in ordered]
+    """One story's ranked ideas -> the ones to show (owner, 14 Dec: "if you get a 6 and a 5, show only these. no
+    need to show a 4"; "rejecting a 6 to show a 4 and 5 is not acceptable"; always show insights).
+    - every idea whose quality is known (rated, the same as a rated idea, or estimated by a learner that beats
+      guessing) and at or above the floor, best first;
+    - v13.48: when such an idea exists, unrated ideas are NOT shown - nothing can tell an unrated 4 from a 5 yet
+      (the learner does not beat guessing, and checks measure completeness: the 14 Dec 4/10 scored 8.1), so they
+      are saved for rating instead of being shown next to the strong ones;
+    - when none exists, the top max_unrated_shown() unrated ideas by checks and difference, labelled as unrated;
+    - an idea known to be below the floor is shown only when nothing else exists;
+    - never the same text twice; always at least one."""
+    ordered = _dedupe(ordered)
     floor = show_floor()
-    rated = [i for i in ordered if _meta(i)["quality_rank"]["basis"] == "rating"
-             and _meta(i)["quality_rank"]["score10"] >= floor]
-    estimated = [i for i in ordered if _meta(i)["quality_rank"]["basis"] == "learned+checks"]
-    if estimated:
-        new = [i for i in estimated if _meta(i)["quality_rank"]["score10"] >= floor]
+    strong = [i for i in ordered if _known(i) and _meta(i)["quality_rank"]["score10"] >= floor]
+    if strong:
+        keep = strong
     else:
-        new = [i for i in ordered if _meta(i)["quality_rank"]["basis"] == "checks"][:max_unrated_shown()]
-    keep = [i for i in ordered if any(i is k for k in rated + new)]
-    keep = keep or ordered[:1]
+        unknown = [i for i in ordered if not _known(i)]
+        keep = unknown[:max_unrated_shown()] or ordered[:1]
+    keep = [i for i in ordered if any(i is k for k in keep)]
     return keep[:limit] if limit else keep
 
 
+def select_by_story(ordered: Sequence[Mapping[str, Any]], story_of, limit: int | None = None) -> list[dict[str, Any]]:
+    """select() per story, then together in rank order - one story's strong idea must not hide another story's
+    unrated idea, and the unrated cap is per story (CLAUDE.md: a run releases several insights). A story whose only
+    ideas are known to be below the floor shows nothing while another story shows something (owner: "no need to
+    show a 4"); the run as a whole always shows at least one."""
+    ordered = _dedupe(ordered)
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for i in ordered:
+        groups.setdefault(str(story_of(i) or ""), []).append(i)
+    floor = show_floor()
+    picked = []
+    for g in groups.values():
+        if all(_known(i) and _meta(i)["quality_rank"]["score10"] < floor for i in g):
+            continue
+        picked += select(g)
+    keep = [i for i in ordered if any(i is k for k in picked)] or ordered[:1]
+    return keep[:limit] if limit else keep
+
+
+def story_key(item: Mapping[str, Any]) -> str:
+    meta = _meta(item)
+    labels = meta.get("exploration_combination") or item.get("story") or ""
+    return " | ".join(_clean(l) for l in labels) if isinstance(labels, (list, tuple)) else _clean(labels)
+
+
 def shown(items: Sequence[Mapping[str, Any]], limit: int | None = None, learner: Learner | None = None) -> list[dict[str, Any]]:
-    """The ideas to show (see select)."""
-    return select(rank(items, learner), limit)
+    """The ideas to show, per story (see select)."""
+    return select_by_story(rank(items, learner), story_key, limit)
 
 
 def earlier_best_item(story_text: str, learner_rows: Sequence[Mapping[str, Any]] | None = None,

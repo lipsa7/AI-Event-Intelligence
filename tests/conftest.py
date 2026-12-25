@@ -115,6 +115,8 @@ def _no_variant_view_in_tests(monkeypatch):
     monkeypatch.setenv("EVENT_INTELLIGENCE_EVOLVE", "0")
     monkeypatch.setenv("EVENT_INTELLIGENCE_RESOLUTION_CHECK", "0")
     monkeypatch.setenv("EVENT_INTELLIGENCE_QUALITY_RANK", "0")   # v13.47: older tests assert the old per-story selection
+    monkeypatch.setenv("EVENT_INTELLIGENCE_CHECKLIST", "0")      # v13.49: no outside-judge checklist calls in older tests
+    monkeypatch.setenv("EVENT_INTELLIGENCE_CHECKLIST_CALIBRATION", "/nonexistent/checklist_calibration.json")
     monkeypatch.setenv("EVENT_INTELLIGENCE_VERIFY_GROUNDED", "0")   # v13.36: no page fetches in older tests
     monkeypatch.setenv("EVENT_INTELLIGENCE_MARKET_PRIOR", "0")      # v13.36: no market searches in older tests
     monkeypatch.setenv("EVENT_INTELLIGENCE_FETCH_FALLBACKS", "")     # v13.38: no Wayback or Jina calls in tests

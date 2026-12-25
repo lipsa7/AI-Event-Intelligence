@@ -1,0 +1,65 @@
+{
+ "about": "Real data from RUN-4367E5FE6BE84506BBC92CBB (try_variants, 14 Dec 2026, Texas and California OpenAI suits) and the reviewer ratings rows 91-94 of data/insight_review_90.csv. Insight texts only (public news analysis). Do not edit: tests/acceptance is locked (tools/acceptance_lock.py).",
+ "ratings": [
+  {
+   "no": "91",
+   "date": "2026-12-14",
+   "my_rating": "",
+   "your_rating": "explanatory/speculative",
+   "v7_outcome": "review: 4/10 (Claude, 14 Dec) - the standard prior-restraint objection any lawyer raises first; nothing from the petition itself; no other court asked for the same remedy considered",
+   "insight": "Texas's demand for an evaluator to pre-approve OpenAI's models will likely fail as a prior restraint. The mechanism rests on the First Amendment: while Texas can use its Deceptive Trade Practices Act to penalize past claims, demanding a third-party evaluator to approve new ChatGPT models before their release constitutes a prior restraint that faces a heavy constitutional presumption against it. The strongest rival explanation is that a judge classifies the model entirely as a defective product or false commercial speech bereft of prior restraint protection. Watch for a district court to deny the state's request for a temporary injunction mandating pre-release model approval by June 12, 2027. This thesis would be falsified if OpenAI voluntarily agrees to a stipulated consent decree establishing an evaluator before a judicial ruling on the First Amendment merits."
+  },
+  {
+   "no": "92",
+   "date": "2026-12-14",
+   "my_rating": "",
+   "your_rating": "generic restatement",
+   "v7_outcome": "review: 2/10 (Claude, 14 Dec) - restates the complaint (80 incidents) with no consequence; missed the gap between incidents told to investigators and those disclosed publicly",
+   "insight": "California's enforcement action against OpenAI targets over 80 internal model testing failures rather than third-party outputs, establishing a legal framework to address autonomous AI risk."
+  },
+  {
+   "no": "93",
+   "date": "2026-12-14",
+   "my_rating": "",
+   "your_rating": "explanatory/speculative",
+   "v7_outcome": "review: 5/10 (Claude, 14 Dec) - splits the outcome (pre-approval likely fails, deception claims survive) and names a reader, but quotes of the Texas law were not in any source and the core argument is standard",
+   "insight": "OpenAI will likely defeat Texas’s demand for a pre-release AI model evaluator by asserting First Amendment protections, but remains exposed to deceptive-practices claims. For in-house counsel at mid-size platforms, this means internal safety debates are immediately vulnerable to state subpoenas regardless of whether users actually suffered losses. When enforcing the \"Texas Deceptive Trade Practices-Consumer Protection Act,\" the state \"generally does not have to indicates that any consumer relied on the statement or lost money,\" and \"Texas courts have not required the state to indicates irreparable harm\" to secure an injunction. However, forcing an evaluator to approve ChatGPT models before release acts as a prior restraint on speech, which faces a \"heavy presumption against it\" (Nebraska Press Ass'n v. Stuart, 427 U.S. 539 (1976)). The strongest rival explanation is that courts will clas"
+  },
+  {
+   "no": "94",
+   "date": "2026-11-23",
+   "my_rating": "",
+   "your_rating": "draft",
+   "v7_outcome": "review: 6/10 (Claude, 14 Dec) - the best idea of the 23 Nov run: the evaluator demand matters as a release-schedule bottleneck more than as damages; dropped by the checks then. Weak: the forecast is a routine filing statement",
+   "insight": "The state-level lawsuit seeking a mandatory pre-release evaluator threatens OpenAI's direct-to-consumer deployment speed by imposing third-party gatekeeping prior to model releases. As Texas AG Ken Paxton demands court-appointed approval for ChatGPT models alongside parallel EU regulatory sandbox rules, OpenAI faces forced bottlenecks in its rollout pipeline. Forecast: Will OpenAI state in a Collin County District Court filing by January 15, 2027, that the requested pre-release evaluation would structurally impede its model deployment schedule?"
+  }
+ ],
+ "texas_story": "Paxton lawsuit seeks new AI model restrictions in Texas as UT assesses policy - Texas sues OpenAI demanding a court-approved evaluator before new ChatGPT model releases, Collin County",
+ "texas_winner_metadata": {
+  "rubric": {
+   "grounded_quotes": 0,
+   "linked": 1,
+   "mechanism": 1,
+   "quantified": 1,
+   "alternatives": 1,
+   "forecast": null,
+   "concise": 1,
+   "not_restated": null,
+   "uncontradicted": null,
+   "precedent": 1,
+   "score": 0.857,
+   "all_met": false
+  },
+  "variant_structure": [
+   "no_primary_authority"
+  ]
+ },
+ "california_winner_metadata": {
+  "rubric": {
+   "score": 0.857
+  },
+  "variant_structure": [
+   "actor_not_in_chain"
+  ]
+ }
+}

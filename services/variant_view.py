@@ -295,6 +295,16 @@ ANALOGY_RULES = (
     "{\"case_id\":\"\",\"shared\":\"what this story shares with it\",\"disanalogy\":\"where it differs\","
     "\"similarity\":0-10}; then variant_perception.contrast = one sentence of the form \"Unlike <case>, ... \" "
     "built from those disanalogies (a position, not a summary: what is new here that the precedents did not do).")
+# v13.49 (research report of 24 Dec): an expert-grade legal forecast starts from the base rate for the procedural
+# vehicle and targets the next CONTESTED decision - court outcomes barely beat base rates from static features (Katz,
+# Bommarito & Blackman 2017: 70.2%, about 5 points over the null), and signals from the proceedings themselves are
+# what move accuracy ("Reading the Bench", arXiv 2612.17521). The owner's 6/10 draft was marked down for forecasting
+# a routine filing. PRISM (ACL 2026): telling the model WHAT to analyse beats more reasoning paths.
+LEGAL_FORECAST_RULES = (
+    " COURT OR AGENCY STORY: name the procedural vehicle (petition, injunction, motion, order) and who decides it "
+    "(the court, judge or agency); state how often that kind of request succeeds, from the BASE RATES or PAST CASES "
+    "blocks, and argue the specific deviation from it; forecast the next CONTESTED decision and its date window - "
+    "never a filing a party controls or a step the schedule already makes near-certain.")
 LEGAL_RULES = (
     " LEGAL MECHANISM: fill variant_perception.legal_chain = {\"hook\":\"the statute or legal theory\","
     "\"hook_quote\":\"exact words of a record naming it\",\"remedy\":\"the remedy asked for or ordered\","
@@ -527,6 +537,19 @@ def focus_line(move: str, view: Mapping[str, Any] | None = None) -> str:
             + " below (other blocks are background); a move that only restates the headline is not wanted.")
 
 
+def obvious_block(view: Mapping[str, Any] | None) -> str:
+    """v13.49 (research report of 24 Dec, plan step 3): the takes fresh models write from the bare news, shown to the
+    writer as already said - before, they were only used to rank drafts AFTER writing, so the writer never saw the
+    obvious take it had to beat (the 14 Dec 4/10 was the standard prior-restraint objection). Meincke, Mollick &
+    Terwiesch (arXiv 2402.01727): listing then pushing past the first ideas brought LLM idea pools close to human
+    diversity."""
+    takes = [_clean(t) for t in (_mapping(view).get("obvious_takes") or []) if _clean(t)][:6]
+    if not takes:
+        return ""
+    return ("WHAT ANY MODEL WRITES FROM THE BARE NEWS (already said - do not repeat; either contradict one with a fact "
+            "from THIS story's records, or extend one with a step it misses):\n" + "\n".join(f"- {t[:300]}" for t in takes))
+
+
 def move_instruction(view: Mapping[str, Any], move: str, fact_ids: Sequence[str] = ()) -> str:
     """The prompt for ONE analytic move (services/analytic_moves.py). States the purpose and the output, not the
     gate thresholds - code enforces those (both reports: rules shown to the generator get gamed)."""
@@ -545,10 +568,17 @@ def move_instruction(view: Mapping[str, Any], move: str, fact_ids: Sequence[str]
         # (data/insight_review_90.csv: the owner's ratings, plus the reviewer's in its own column) now gives the writer one
         # REJECTED example with its reason beside the approved ones (contrast, not only imitation), and the
         # published expert insights scored 8+ (config/expert_ideas_*.json) show the bar itself.
-        rated = par_check.nearest_examples(story, par_check.load_labels(include_reviewer=True), good=2, bad=1)
+        # v13.48 (bug check): a "draft" row or a reviewer row scored 5+ is not a rejected example. Before, the one
+        # nearest "bad" row was picked first and THEN drafts were filtered out, so on the Texas story the 6/10 draft
+        # was picked and dropped and the writer got no rejected example at all (REQUIREMENTS.md R12).
+        from services import quality_rank
+        all_rows = par_check.load_labels(include_reviewer=True)
+        usable = [r for r in all_rows if par_check.is_pass_label(r.get("my_rating", ""))
+                  or (_clean(r.get("my_rating")).casefold() != "draft"
+                      and (quality_rank.rating_of(r) is None or quality_rank.rating_of(r) < quality_rank.show_floor()))]
+        rated = par_check.nearest_examples(story, usable, good=2, bad=1)
         good = [r for r in rated if par_check.is_pass_label(r.get("my_rating", ""))]
-        bad = [r for r in rated if not par_check.is_pass_label(r.get("my_rating", ""))
-               and _clean(r.get("my_rating")).casefold() != "draft"]
+        bad = [r for r in rated if not par_check.is_pass_label(r.get("my_rating", ""))]
         parts = []
         if good:
             parts.append("INSIGHTS THE OWNER APPROVED (the standard to meet; do not copy their facts):\n" + "\n".join(
@@ -584,6 +614,7 @@ def move_instruction(view: Mapping[str, Any], move: str, fact_ids: Sequence[str]
         head += "\n" + angle
     blocks = [examples,
               ("WHAT INFORMED READERS ALREADY BELIEVE (do not restate it):\n" + listed) if listed else "",
+              obvious_block(view),                                  # v13.49: what any model writes from the news
               analytic_moves.cases_block((view or {}).get("cases") or []),
               analytic_moves.earlier_block((view or {}).get("earlier_theses") or []),
               reader_block(),                                       # v13.34: one reader, one decision
@@ -616,7 +647,7 @@ def move_instruction(view: Mapping[str, Any], move: str, fact_ids: Sequence[str]
                "case (Green & Armstrong: the mechanical rule beat experts' overrides, 45% vs 25%)."
                if (view or {}).get("cases") else "")
             + ((ANALOGY_RULES if len((view or {}).get("cases") or []) >= 2 else "")
-               + (LEGAL_RULES if is_legal_story(view) else "") + FORECAST_RULES
+               + (LEGAL_RULES + LEGAL_FORECAST_RULES if is_legal_story(view) else "") + FORECAST_RULES
                if analyst_checks_on() else "")   # v13.44: the move's random angle is in its own part (head)
             + (" Put extends / corrects / contradicts and the earlier thesis in variant_perception.prior_relation."
                if (view or {}).get("earlier_theses") else ""))

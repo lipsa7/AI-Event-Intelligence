@@ -18,8 +18,19 @@ The reference insight the owner rated good: "Governments learned of the AI-agent
 months after it happened; the developer, not the government, detected it and reported it on its own
 timetable."
 
-## Definition of done (no exceptions)
-A change is done only when BOTH pass, and you show their output, not a description:
+## Definition of done (no exceptions) - v13.48
+`REQUIREMENTS.md` is the single list of the owner's requirements, dated, newest wins, each traced to a locked
+acceptance test in `tests/acceptance/` that runs on replayed real run data with no API calls. A change is done only
+when you show the OUTPUT of all of these, never a description:
+- `python tools/requirements_check.py` (every requirement has its test, the tests are unchanged, all pass);
+- `python tools/break_it.py` (with each requirement's code removed in a temporary copy, its test fails);
+- for each new or changed behaviour: its test written FIRST, run on the old code, and shown failing there.
+Never edit `tests/acceptance/` or `REQUIREMENTS.md` to make a check pass: they are fingerprinted
+(`tools/acceptance_lock.py`) and the commit check (`tools/install_hooks.py`) refuses the commit. Propose the change
+to the owner; she updates the lock. A new owner rule goes into REQUIREMENTS.md with its test before any code.
+Anything not checkable offline is reported as NOT VERIFIED, never as done.
+
+Also, as before, both of these:
 1. `python -m pytest tests/test_v13_quality_regression.py -v` (on the saved news, no API key needed).
 2. After a real deep run: `python -m tools.run_quality` (exit code 0).
 
@@ -65,11 +76,10 @@ for each; run it before handing over ANY change, and when reviewing a commit, ch
 only for bugs.
 1. **Show only the strong ideas, best first - never all of them, never a weaker one in place of a stronger
    one** (owner, 14 Dec 2026: "dont show every idea. if you get a 6 and a 5, show only these. no need to show a
-   4", and "rejecting a 6 to show a 4 and 5 is not acceptable"). Every draft of a story competes - passed, held
-   back or dropped by a check - and the shown ones are picked by quality (`services/quality_rank.py`): at or
-   above the floor (5/10) once quality can be estimated; until then the top 2 by checks plus any earlier idea
-   rated at or above the floor. Always at least one. Everything else is saved for rating
-   (`data/idea_lists/latest.json`), not shown. Problems are labels on an idea, not reasons to hide a better one.
+   4", and "rejecting a 6 to show a 4 and 5 is not acceptable"). The exact rule is REQUIREMENTS.md R1 (v13.48):
+   per story, ideas with known quality (rated, same as a rated idea, or a learned estimate that beats guessing)
+   at or above 5/10; while one exists, no unrated idea beside it; otherwise the top 1 unrated idea, labelled.
+   Always at least one per run. Everything else is saved for rating (`data/idea_lists/latest.json`).
 2. **Order by quality, not by fewest problems.** Ideas with an untraceable quote or number go to the bottom and
    are never shown while another idea qualifies. Never pick or sort by the count of problems except to break a
    tie. Never show a completeness (checks) score as quality: an idea a reader rated 4 can score 8 on checks.

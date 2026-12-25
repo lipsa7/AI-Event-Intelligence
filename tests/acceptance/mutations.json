@@ -1,0 +1,189 @@
+{
+ "about": "Break-it checks (REQUIREMENTS.md, column 'Break-it'): each removes or flips the code that meets a requirement, in a temporary copy of the project; that requirement's test must then FAIL. A test that still passes proves nothing (Meta, mutation-guided test generation, arXiv 2501.12862). Run: python tools/break_it.py",
+ "mutations": [
+  {
+   "id": "R1",
+   "what": "show an unrated draft next to a strong rated idea",
+   "file": "services/quality_rank.py",
+   "find": "    if strong:\n        keep = strong\n",
+   "replace": "    if strong:\n        keep = strong + [i for i in ordered if not _known(i)][:1]\n",
+   "test": "tests/acceptance/test_r1_show_rule.py"
+  },
+  {
+   "id": "R1",
+   "what": "forget that a reworded draft is an idea already rated",
+   "file": "services/quality_rank.py",
+   "find": "    if same:   # v13.48",
+   "replace": "    if False and same:   # v13.48",
+   "test": "tests/acceptance/test_r1_show_rule.py"
+  },
+  {
+   "id": "R1",
+   "what": "allow the same idea twice",
+   "file": "services/quality_rank.py",
+   "find": "        if key and key in seen:\n            continue\n",
+   "replace": "        if False:\n            continue\n",
+   "test": "tests/acceptance/test_r1_show_rule.py"
+  },
+  {
+   "id": "R2",
+   "what": "stop loading the reviewer's ratings",
+   "file": "services/par_check.py",
+   "find": "        elif include_reviewer and _clean(r.get(\"your_rating\")):",
+   "replace": "        elif False:",
+   "test": "tests/acceptance/test_r2_learning.py"
+  },
+  {
+   "id": "R3",
+   "what": "go back to a fixed search budget",
+   "file": "services/research_orchestrator_service.py",
+   "find": "        return min(500, max(60, stories * cls.grounded_per_story() + 10))",
+   "replace": "        return 60",
+   "test": "tests/acceptance/test_r3_r4_limits_and_cost.py"
+  },
+  {
+   "id": "R4",
+   "what": "never refuse a call at the ceiling",
+   "file": "services/gemini_llm_service.py",
+   "find": "        if limit is not None and _CALL_BUDGET[\"used\"] >= limit - held_for_others:",
+   "replace": "        if False:",
+   "test": "tests/acceptance/test_r3_r4_limits_and_cost.py"
+  },
+  {
+   "id": "R6",
+   "what": "stop reading California code citations",
+   "file": "services/legal_context.py",
+   "find": "        for m in _CA_STATUTE.finditer(text or \"\"):",
+   "replace": "        for m in []:",
+   "test": "tests/acceptance/test_r5_r6_sources_and_14_dec_failures.py"
+  },
+  {
+   "id": "R9",
+   "what": "stop saving the drafts",
+   "file": "services/research_orchestrator_service.py",
+   "find": "            self._save_drafts(pool, view)   # v13.48",
+   "replace": "            pass   # v13.48",
+   "test": "tests/acceptance/test_r9_drafts_saved.py"
+  },
+  {
+   "id": "R2",
+   "what": "stop printing what the ranking learned",
+   "file": "services/idea_list.py",
+   "find": "    out += learning_lines(_map(result.get(\"learning\")))\n",
+   "replace": "\n",
+   "test": "tests/acceptance/test_r2_learning.py"
+  },
+  {
+   "id": "R12",
+   "what": "let a draft row crowd out the rejected example",
+   "file": "services/variant_view.py",
+   "find": "        rated = par_check.nearest_examples(story, usable, good=2, bad=1)",
+   "replace": "        rated = par_check.nearest_examples(story, all_rows, good=2, bad=1)\n        rated = [r for r in rated if _clean(r.get(\"my_rating\")).casefold() != \"draft\"]",
+   "test": "tests/acceptance/test_r12_writer_learns_from_reviews.py"
+  },
+  {
+   "id": "R12",
+   "what": "drop the best earlier draft from the prompt",
+   "file": "services/variant_view.py",
+   "find": "        earlier = best_earlier_draft(story, par_check.load_labels(include_reviewer=True))",
+   "replace": "        earlier = None",
+   "test": "tests/acceptance/test_r12_writer_learns_from_reviews.py"
+  },
+  {
+   "id": "R13",
+   "what": "count bad answers as good",
+   "file": "services/checklist_judge.py",
+   "find": "    good = [c for c, v in answers.items() if v == want[c]]",
+   "replace": "    good = [c for c, v in answers.items() if v != want[c]]",
+   "test": "tests/acceptance/test_r13_checklist_judge.py"
+  },
+  {
+   "id": "R13",
+   "what": "trust the calibration without the held-out test",
+   "file": "services/checklist_calibration.py",
+   "find": "    out[\"trusted\"] = bool(rated_ok or pairs_ok)",
+   "replace": "    out[\"trusted\"] = True",
+   "test": "tests/acceptance/test_r13_checklist_judge.py"
+  },
+  {
+   "id": "R13",
+   "what": "skip the checklist on drafts",
+   "file": "services/research_orchestrator_service.py",
+   "find": "            self._checklist_pool(pool, view)   # v13.49",
+   "replace": "            pass   # v13.49",
+   "test": "tests/acceptance/test_r13_checklist_judge.py"
+  },
+  {
+   "id": "R14",
+   "what": "ignore the A/B swap when saving a choice",
+   "file": "tools/rate_pairs.py",
+   "find": "(\"b\" if choice == \"a\" else \"a\") if k[\"swapped\"] else choice",
+   "replace": "choice",
+   "test": "tests/acceptance/test_r14_pairs.py"
+  },
+  {
+   "id": "R15",
+   "what": "hide the obvious takes from the writer",
+   "file": "services/variant_view.py",
+   "find": "    takes = [_clean(t) for t in (_mapping(view).get(\"obvious_takes\") or []) if _clean(t)][:6]",
+   "replace": "    takes = []",
+   "test": "tests/acceptance/test_r15_r18_generation_and_cost.py"
+  },
+  {
+   "id": "R16",
+   "what": "drop the court-story forecast standard",
+   "file": "services/variant_view.py",
+   "find": "(LEGAL_RULES + LEGAL_FORECAST_RULES if is_legal_story(view) else \"\")",
+   "replace": "(LEGAL_RULES if is_legal_story(view) else \"\")",
+   "test": "tests/acceptance/test_r15_r18_generation_and_cost.py"
+  },
+  {
+   "id": "R17",
+   "what": "turn the unsupervised improvement pass back on",
+   "file": "services/research_orchestrator_service.py",
+   "find": "os.getenv(\"EVENT_INTELLIGENCE_EVOLVE\", \"0\").strip() in {\"1\", \"true\", \"yes\"}",
+   "replace": "os.getenv(\"EVENT_INTELLIGENCE_EVOLVE\", \"1\").strip() in {\"1\", \"true\", \"yes\"}",
+   "test": "tests/acceptance/test_r15_r18_generation_and_cost.py"
+  },
+  {
+   "id": "R18",
+   "what": "stop recording try runs",
+   "file": "try_variants.py",
+   "find": "    os.environ.setdefault(\"EVENT_INTELLIGENCE_RECORD\", \"1\")",
+   "replace": "    pass",
+   "test": "tests/acceptance/test_r15_r18_generation_and_cost.py"
+  },
+  {
+   "id": "R19",
+   "what": "make a missing probability unrepairable",
+   "file": "services/variant_view.py",
+   "find": "                       \"no_forecast_probability\", \"no_dated_call\",",
+   "replace": "                       \"no_dated_call\",",
+   "test": "tests/acceptance/test_r19_r20_repair_and_cache.py"
+  },
+  {
+   "id": "R19",
+   "what": "second repair only when every problem is fixable",
+   "file": "services/research_orchestrator_service.py",
+   "find": "            if mechanical and len(problems) - len(mechanical) <= 1:",
+   "replace": "            if mechanical and len(problems) - len(mechanical) == 0:",
+   "test": "tests/acceptance/test_r19_r20_repair_and_cache.py"
+  },
+  {
+   "id": "R20",
+   "what": "writer stops registering the shared start",
+   "file": "agents/strategic_inference_agent.py",
+   "find": "                    shared_cache_key = share_prefix(prompt[:marker_at])",
+   "replace": "                    shared_cache_key = share_prefix(\"\")",
+   "test": "tests/acceptance/test_r19_r20_repair_and_cache.py"
+  },
+  {
+   "id": "R20",
+   "what": "service stops sending the cache name",
+   "file": "services/gemini_llm_service.py",
+   "find": "            send_kwargs[\"cached_content\"] = cached_name\n",
+   "replace": "\n",
+   "test": "tests/acceptance/test_r19_r20_repair_and_cache.py"
+  }
+ ]
+}

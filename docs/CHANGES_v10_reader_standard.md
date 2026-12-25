@@ -1972,3 +1972,70 @@ A check of the research reports of 13 and 14 Dec against the code (14 Dec) found
 Checked: every recent fact in the hand-written files (config/remedy_clusters.json, config/authority_status.json, config/remedy_precedents.jsonl) and the time-sensitive lines of the 17 rules in services/procedure_sheet.py. Statute sections, rule numbers and long-standing cases (Texas Pet Foods, Butnaru, Nebraska Press, 28 U.S.C. 1446-1447, EU merger and CMA timetables, HSR, 8-K) were checked against their text and left as they were.
 - Confirmed: Florida's suit (1 Jun 2026), motion of 28 Sep, removal and remand in Sep; the eight states' suits of 14 Oct; Texas 23 Oct; California 16 Nov; the Fifth Circuit's en banc grant of 28 Oct vacating the 24 Jul panel opinion (184 F.4th 420); Garcia's settlement; Bouck's March ruling and June dismissal; most Article 50 duties from 2 Aug 2026; the CMA fast track from 1 Jan 2025.
 - Corrected: Bouck - the plaintiffs appealed (9th Cir. No. 26-4429, 13 Jul 2026), so the Section 230 ruling may still be reviewed; EU entry - the AI Act omnibus was adopted and is in force (27 Jul 2026), with the high-risk dates and the Article 50(2) grace period; FTC 2020 Facebook order - source link pointed at a 2023 press release, and the order dates (D.D.C. 23 Apr, FTC 27 Apr 2020) added; FTC 2023 Meta proposal - the Commission's 10 Jan 2025 decision upholding its authority added, no final order found.
+
+## v13.48 (24 Dec 2026) - the owner's requirements checked by code before every commit
+Why: requirements were reported done and found missing only in paid runs. Tests checked each function, not the
+owner's outcome on real data; chat rules were lost when long chats were summarised. Research basis: Anthropic's
+Claude Code guidance (tests first and confirmed failing; hooks over instructions), ISO/IEC/IEEE 29148
+(verifiable, traced requirements), ImpossibleBench and METR (assistants pass by editing tests), Meta's
+mutation-guided testing (a test must fail when its code is removed), arXiv 2608.11242 (summaries drop side rules).
+- `REQUIREMENTS.md`: every owner rule, dated, newest wins, replaced rules listed as replaced, each traced to its test.
+- `tests/acceptance/`: one file per requirement, on real data from the 14 Dec run (`fixtures/golden_2026_12_14.json`),
+  network blocked. Fingerprinted by `tools/acceptance_lock.py`; only the owner runs `--update`.
+- `tools/requirements_check.py` (run by the commit check from `tools/install_hooks.py`), `tools/break_it.py`.
+- R1 fix (`services/quality_rank.py`): the replay of 14 Dec on v13.47.2 showed the 4/10 beside the 6/10. Now per
+  story: ideas with known quality (rated, a draft matching a rated idea - word cosine >= 0.9 or same first 200
+  characters - or a learned estimate that beats guessing) at >= 5 are shown; while one exists, unrated drafts are
+  saved for rating, not shown; otherwise the top 1 unrated (`EVENT_INTELLIGENCE_SHOW_MAX`, default now 1); a story
+  whose ideas are all known below 5 shows nothing while another shows something; no duplicates; at least one per run.
+  Applied per story in `_variant_select`, the run's released insights and `idea_list.build`.
+- R9: every draft of a story saved with its checks to `data/drafts/drafts.jsonl` (`_save_drafts`).
+- Results: requirements check all pass; break-it 8 of 8 caught; the new R1 tests failed on v13.47.2 (14 of 17).
+
+## v13.48.1 (24 Dec 2026) - bug check of v13.48 and of what earlier versions promised
+- Writer prompt (R12, `variant_view.move_instruction`): the nearest "bad" row was picked first and drafts filtered
+  after, so on the Texas story the 6/10 draft was picked, dropped, and the writer got NO rejected example. Drafts
+  and ideas reviewed 5+ are now excluded before picking. Test written first; it failed on v13.48.
+- Every run now prints what the ranking learned from (R2, `idea_list.learning_status`): ratings count, agreement vs
+  always guessing, whether used, a warning when no rating is new since the last run (`data/idea_lists/ratings_seen.json`)
+  and when the "is it different?" check did not run (local embedding model missing). v13.47 said this was printed;
+  it never was.
+- `idea_list.rank`: an unrated idea's checks number no longer ranks above a rated or estimated idea.
+- `quality_rank.rated_match`: the same-start rule needs both texts at least 120 characters (a short text matched
+  any rated idea starting with it).
+- `tools/break_it.py`: the unchanged copy must pass first, the whole project is copied, and only a real test
+  failure counts as caught (an import error no longer does). `tools/requirements_check.py` reports errors too.
+- `.github/workflows/requirements.yml`: the same check on GitHub for every push (catches `--no-verify` commits).
+- Results: requirements check all pass (R1-R7, R9, R12); break-it 11 of 11 caught; full suite no new failures (one old test fixed: its forecast deadline was a fixed date, so the real-clock window check began failing it on 25 Dec).
+
+## v13.49 (24 Dec 2026) - research report of 24 Dec applied: a quality signal first, then cheap generation fixes
+Order follows the report: with about 100 owner judgments only one or two changes can be tested at a time, so the
+measurement comes first and the costly change (cheap-model drafting) waits for it.
+- R13 `services/checklist_judge.py`: 10 yes/no checks written from the owner's rejection reasons (standard first
+  objection, restates the source, one of the obvious takes, filing detail, named consequence, contested forecast,
+  rival differs, reader action; court stories: vehicle and decider, base rate or precedent), one free outside-judge
+  call per draft (`_checklist_pool`, before ranking). `services/checklist_calibration.py` maps the answers to the
+  owner's ratings and pairwise choices (logistic; pairs as Bradley-Terry with covariates), trusted only when it beats
+  guessing on 30+ held-out labels. Untrusted: orders unrated ideas only, shown as "checklist: ..." labels.
+  `tools/calibrate_checklist.py` fits it (Groq only, cached in data/checklist_cache.jsonl).
+- R14 `tools/rate_pairs.py`: blind A/B choices between drafts on the same story, least-certain pairs first, about 1 in
+  5 repeated to catch drift; saved to data/pair_ratings.csv and used by the calibration.
+- R15 the writer sees what fresh models write from the bare news (`view["obvious_takes"]`, `variant_view.obvious_block`).
+- R16 court and agency stories: vehicle, decision-maker, base rate for that request, forecast of the next contested
+  decision, never a filing a party controls (`LEGAL_FORECAST_RULES`).
+- R17 "evolve the winner" off by default (no outside signal; Huang et al. ICLR 2024); one Pro call per story saved.
+- R18 try_variants records every model and search answer (`EVENT_INTELLIGENCE_RECORD=1`), so a run can be replayed free.
+- `tools/fresh_run.py` prints the checklist's extra outside-judge requests.
+- Results: requirements check all pass (R1-R7, R9, R12-R18); break-it 19 of 19 caught (it first found that the R13
+  tests did not check the checklist is called in selection - test added); new tests failed on v13.48.1; full suite
+  no new failures.
+- Not built (needs pairwise data first): Flash drafting with roles (A/B), Batch API, mean-vs-median forecast test.
+
+## v13.49.1 (25 Dec 2026) - locked tests for the two 14 Dec failures that had none
+- R19: the 14 Dec drop reasons (missing probability, 364-day window, quote not in the records, missing date or actor)
+  are repairable, and the second focused repair runs when at most one other problem is left.
+- R20: the paid Pro writer calls share one explicit cache - checked end to end with a fake Gemini client: the writer
+  registers the shared start from the real move prompts, it is above Gemini's minimum size, every lens call starts
+  with it, each request sends only its task with the cache name, and the cache is deleted after the story.
+- Both were built earlier (v13.43, v13.43.1) but had no locked test; R20 has still never been seen in a live run.
+- Results: requirements check all pass (R1-R7, R9, R12-R20); break-it 23 of 23 caught; full suite no new failures (one old test fixed: its forecast deadline was a fixed date, so the real-clock window check began failing it on 25 Dec).

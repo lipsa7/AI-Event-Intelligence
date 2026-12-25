@@ -102,7 +102,10 @@ def collect(gate_log: Mapping[str, Any], released: Sequence[Mapping[str, Any]] =
             scored = _map(scored)
             if _clean(scored.get("insight")) and scored.get("score10") is not None:
                 logged_scores[_key(scored.get("insight"))] = {"score10": scored.get("score10"),
-                                                              "basis": scored.get("basis") or "checks"}
+                                                              "basis": scored.get("basis") or "checks",
+                                                              "parts": ({"different": scored["different"]}
+                                                                        if scored.get("different") is not None else {}),
+                                                              "checklist_bad": list(scored.get("checklist_bad") or [])}
         for draft in _list(combo.get("variant_dropped")):
             draft = _map(draft)
             add(draft.get("insight"), story=story, status="draft", labels=_list(draft.get("problems")),
@@ -125,6 +128,10 @@ def collect(gate_log: Mapping[str, Any], released: Sequence[Mapping[str, Any]] =
     for key, item in ideas.items():   # v13.47.2
         if key in logged_scores:
             item["logged_quality"] = logged_scores[key]
+            for check in item["logged_quality"].get("checklist_bad") or []:   # v13.49: why the checklist marked it down
+                label = f"checklist: {check.replace('_', ' ')}"
+                if label not in item.setdefault("labels", []):
+                    item["labels"].append(label)
     return list(ideas.values())
 
 
@@ -183,7 +190,11 @@ def rank(ideas: list[dict[str, Any]], model: Mapping[str, Any]) -> list[dict[str
             item["labels"].insert(0, "untraceable quote or number - ranked last")
         rubric = _map(item.get("rubric"))
         item["rubric_score"] = rubric.get("score") if isinstance(rubric.get("score"), (int, float)) else None
-    ideas.sort(key=lambda i: (i["untraceable"], -float(i["quality"] or 0), -float(i["rubric_score"] or 0)))
+    # v13.48 (bug check): a checks-only number is not on the reader's scale, so it never ranks above an idea with a
+    # known rating or estimate (an unrated 8.1 on checks was listed above a rated 6)
+    any_known = any(i["quality_basis"] in {"rating", "learned+checks"} for i in ideas)
+    ideas.sort(key=lambda i: (i["untraceable"], i["quality_basis"] == "checks" and any_known,
+                              -float(i["quality"] or 0), -float(i["rubric_score"] or 0)))
     # (v13.47: untraceable ones are never shown while another idea reaches the floor - see build())
     for n, item in enumerate(ideas, start=1):
         item["rank"] = n
@@ -203,17 +214,61 @@ def build(gate_log: Mapping[str, Any], released: Sequence[Mapping[str, Any]] = (
     # shown = the ideas at or above the floor, best first (at least the best one); the rest are saved for rating
     from services import quality_rank
     floor = quality_rank.show_floor()
-    picked = quality_rank.select([i for i in kept if not i["untraceable"]] or kept[:1])
+    # v13.48: per story (an unrated idea is shown only on a story with no idea rated at or above the floor)
+    picked = quality_rank.select_by_story([i for i in kept if not i["untraceable"]] or kept[:1],
+                                          lambda i: i.get("story") or "")
     picked_keys = {_key(i["insight"]) for i in picked}
     shown = [i for i in kept if _key(i["insight"]) in picked_keys]
     return {"version": VERSION, "ideas": kept, "shown": shown, "floor": floor, "total": len(ideas), "limit": limit,
             "beyond_limit": len(ideas) - len(kept),
             "ranking": {k: v for k, v in model.items() if k not in {"weights", "bias"}},
             "ranking_line": idea_ranker.agreement_line(model),
+            "learning": learning_status(rows, ideas),
             "by_status": {s: sum(1 for i in ideas if i["status"] == s) for s in STATUS_ORDER}}
 
 
 LIST_DIR = Path(__file__).resolve().parents[1] / "data" / "idea_lists"
+SEEN = "ratings_seen.json"
+
+
+def learning_status(rows: Sequence[Mapping[str, Any]], ideas: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """v13.48 (REQUIREMENTS.md R2): what the ranking learned from, printed every run - the number of ratings, the
+    learner's agreement on ideas it was not trained on against always guessing, whether it is used, how many ratings
+    are new since the last run (0 = the rating loop was skipped), and whether the "is it different?" check ran."""
+    from services import quality_rank
+    learner = quality_rank.Learner(rows)
+    agree = learner.agreement()
+    last = None
+    try:
+        last = json.loads((LIST_DIR / SEEN).read_text(encoding="utf-8")).get("ratings")
+    except (OSError, ValueError, AttributeError):
+        last = None
+    measured = any(isinstance(i.get("semantic_novelty"), Mapping) and i["semantic_novelty"].get("checked")
+                   or isinstance(i.get("predictability"), Mapping) and i["predictability"].get("checked")
+                   or "different" in _map(_map(i.get("logged_quality")).get("parts"))
+                   for i in ideas)
+    return {"ratings": len(learner.rows), "agreement": agree.get("agreement"),
+            "always_majority": agree.get("always_majority"), "used": learner.useful(),
+            "new_since_last_run": (len(learner.rows) - int(last)) if isinstance(last, int) else None,
+            "difference_measured": bool(measured)}
+
+
+def learning_lines(status: Mapping[str, Any]) -> list[str]:
+    if not status:
+        return []
+    out = [f"RANKING LEARNED FROM {status.get('ratings', 0)} RATINGS: agreement {status.get('agreement')} on ideas it "
+           f"was not trained on, vs {status.get('always_majority')} for always guessing - learned part "
+           + ("USED." if status.get("used") else "NOT USED (it does not beat guessing yet; rate more ideas).")]
+    new = status.get("new_since_last_run")
+    if new == 0:
+        out.append("WARNING: NO NEW RATINGS since the last run - the next run learns nothing new. Rate this run's "
+                   "ideas: python tools/rate_insights.py")
+    elif new is not None:
+        out.append(f"{new} new rating(s) since the last run.")
+    if not status.get("difference_measured"):
+        out.append("WARNING: the 'is it different?' check did not run on any idea (local embedding model missing? "
+                   "run: ollama list / ollama pull nomic-embed-text) - ideas were ordered by completeness only.")
+    return out
 
 
 def save(result: Mapping[str, Any], run_id: str = "") -> Path | None:
@@ -226,6 +281,9 @@ def save(result: Mapping[str, Any], run_id: str = "") -> Path | None:
         name = re.sub(r"[^A-Za-z0-9_-]+", "_", run_id or "run")[:80]
         (LIST_DIR / f"{name}.json").write_text(payload, encoding="utf-8")
         (LIST_DIR / "latest.json").write_text(payload, encoding="utf-8")
+        learning = _map(result.get("learning"))
+        if isinstance(learning.get("ratings"), int):
+            (LIST_DIR / SEEN).write_text(json.dumps({"ratings": learning["ratings"]}), encoding="utf-8")
         return LIST_DIR / f"{name}.json"
     except OSError:
         return None
@@ -235,9 +293,10 @@ def lines(result: Mapping[str, Any]) -> list[str]:
     """The list as printed at the end of a run."""
     shown = result.get("shown") if result.get("shown") is not None else result.get("ideas") or []
     out = [f"IDEAS SHOWN BY THIS RUN ({len(shown)} of {result.get('total', 0)} written; quality floor "
-           f"{result.get('floor', 5)}/10 once it can be estimated, else the top {__import__('services.quality_rank', fromlist=['x']).max_unrated_shown()} "
-           "by checks, plus any earlier idea rated at or above the floor). The others are saved for rating in "
-           "data/idea_lists/latest.json.", str(result.get("ranking_line") or "")]
+           f"{result.get('floor', 5)}/10 for rated ideas or a learned estimate; on a story with no such idea, its top "
+           f"{__import__('services.quality_rank', fromlist=['x']).max_unrated_shown()} unrated idea by checks). The others "
+           "are saved for rating in data/idea_lists/latest.json.", str(result.get("ranking_line") or "")]
+    out += learning_lines(_map(result.get("learning")))
     names = {"released": "RELEASED", "held_back": "HELD BACK BY A CHECK", "draft": "DRAFT",
              "not_checked": "NOT YET CHECKED", "earlier_best": "BEST EARLIER IDEA"}
     for item in shown:

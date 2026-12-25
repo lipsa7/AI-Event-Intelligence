@@ -57,6 +57,9 @@ def main() -> int:
     os.environ.setdefault("EVENT_INTELLIGENCE_CONSENSUS_SEARCHES",
                           str(min(500, max(60, grounded_per_story() * max(1, args.slots) + 10))))
     os.environ.setdefault("EVENT_INTELLIGENCE_VARIANT_VIEW", "1")
+    # v13.49 (REQUIREMENTS.md R18): every model and search answer recorded (services/replay_cache.py), so the run can
+    # be replayed later with no API call - the 14 Dec try_variants run was not, so only its winners could be replayed
+    os.environ.setdefault("EVENT_INTELLIGENCE_RECORD", "1")
     try:   # v13.37.3 (review of fff55cb): without pypdf no filing is read, so legal stories cannot release
         import pypdf  # noqa: F401
     except ImportError:
