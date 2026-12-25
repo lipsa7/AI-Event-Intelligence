@@ -103,3 +103,24 @@ def test_the_rewrite_does_not_carry_the_originals_later_check_results(service, m
     new = [i for i in pool if i["metadata"].get("upgraded_from")][0]["metadata"]
     assert not {"contradiction_check", "variant_premortem", "variant_diagnosticity"} & set(new)
     assert {"contradiction", "premortem", "forecast_diagnostic"} <= set(new["checks_not_run"])
+
+
+# v13.51.4 (review session, 25 Dec): a state merely mentioned is not the one suing
+import pytest as _pytest
+
+
+@_pytest.mark.parametrize("text", [
+    "Users filed a class action against Meta under the laws of the State of California",
+    "Washington accused Beijing of violating export rules",
+    "The company, incorporated in the State of Delaware, faces a private lawsuit",
+    "Shareholders sued in a New York court under the laws of the State of Texas",
+])
+def test_a_state_only_mentioned_is_not_the_enforcer(text):
+    from services import enforcer_record
+    assert "Attorney General" not in enforcer_record.enforcer(text)
+
+
+def test_the_state_of_washington_suing_still_counts():
+    from services import enforcer_record
+    assert enforcer_record.enforcer("The State of Washington sued Amazon on Monday") == "Washington Attorney General"
+    assert enforcer_record.enforcer("Washington State sues Kraft Heinz") == "Washington Attorney General"

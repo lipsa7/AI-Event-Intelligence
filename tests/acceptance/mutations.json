@@ -368,6 +368,14 @@
    "find": "    shown = result.get(\"shown\") if result.get(\"shown\") is not None else []\n    total = int(result.get(\"total\") or 0)",
    "replace": "    shown = result.get(\"ideas\") or []\n    total = int(result.get(\"total\") or 0)",
    "test": "tests/acceptance/test_r1b_dashboard.py"
+  },
+  {
+   "id": "R25",
+   "what": "count a state that is only mentioned as the suing party",
+   "file": "services/enforcer_record.py",
+   "find": "r\"|\\b(?!Washington\\b)(\" + _US_STATES",
+   "replace": "r\"|\\bState\\s+of\\s+(?:\" + _US_STATES + r\")|\\b(\" + _US_STATES",
+   "test": "tests/acceptance/test_r25_review_fixes.py"
   }
  ]
 }

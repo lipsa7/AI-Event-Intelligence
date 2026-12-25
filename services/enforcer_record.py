@@ -89,9 +89,13 @@ _US_STATES = ("Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|D
               "South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington|West Virginia|Wisconsin|Wyoming")
 _AG_NAMED = re.compile(r"\b(?:(" + _US_STATES + r")\s+)?Attorney General\s+([A-Z][a-z]+(?:\s+[A-Z]\.)?\s+[A-Z][a-z]+)")
 _AG_STATE = re.compile(r"\b(" + _US_STATES + r")(?:'s)?\s+(?:attorney general|Attorney General|AG)\b")
-_STATE_PARTY = re.compile(r"\b(?:the\s+)?(?:State\s+of\s+)?(" + _US_STATES + r")\s+(?:sues|sued|files|filed|"
-                          r"is suing|has sued|brings|brought|petitions|petitioned|accuses|accused)\b"
-                          r"|\bState\s+of\s+(" + _US_STATES + r")\b")
+# v13.51.4 (review session): a state counts only when it is the one suing - "Texas sues", "the State of Texas filed",
+# "State of California v. OpenAI" - not "under the laws of the State of California"; bare "Washington" is the US
+# government in most news ("Washington accused Beijing"), so it counts only as "State of Washington"/"Washington State"
+_PARTY_VERBS = (r"(?:sues|sued|files|filed|is suing|has sued|brings|brought|petitions|petitioned|accuses|accused)")
+_STATE_PARTY = re.compile(r"\b(?:the\s+)?State\s+of\s+(" + _US_STATES + r")\s+(?:" + _PARTY_VERBS + r"|v\.|vs\.?)"
+                          r"|\b(?!Washington\b)(" + _US_STATES + r")\s+" + _PARTY_VERBS + r"\b"
+                          r"|\bWashington\s+State\s+" + _PARTY_VERBS + r"\b")
 _AGENCIES = (("Federal Trade Commission", ("federal trade commission", " ftc ")),
              ("Securities and Exchange Commission", ("securities and exchange commission", " sec ")),
              ("Department of Justice", ("department of justice", " doj ")),
@@ -122,7 +126,7 @@ def enforcer(text: str) -> str:
     # state named as the suing party is its attorney general's case
     party = _STATE_PARTY.search(raw)
     if party:
-        return f"{party.group(1) or party.group(2)} Attorney General"
+        return f"{party.group(1) or party.group(2) or 'Washington'} Attorney General"
     folded = f" {raw.casefold()} "
     for name, words in _AGENCIES:
         if any(w in folded for w in words):

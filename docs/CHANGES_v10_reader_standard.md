@@ -2118,3 +2118,12 @@ mind. Each fix has a test that failed on v13.51.1 (R25).
 - `tools/break_it.py`: the temporary copy now includes frontend/ and pages/.
 - Results: requirements check all pass (R1, R1b, R2-R7, R9, R12-R25); break-it 46 of 46 caught; new tests failed on
   v13.51.2; full suite no new failures. No paid call added.
+
+## v13.51.4 (25 Dec 2026) - a state only mentioned is not the one suing
+- `enforcer_record.enforcer`: "under the laws of the State of California" gave California Attorney General, and
+  "Washington accused Beijing" gave Washington Attorney General, so that office's past cases went to the writer as
+  the case's base rate (found by the review session). A state now counts only when it is the one suing ("Texas
+  sues", "the State of Texas filed", "State of California v. OpenAI"); bare "Washington" never counts, only "State of
+  Washington" / "Washington State". Named attorneys general ("Texas Attorney General Ken Paxton") are found as before.
+- Results: new tests failed on v13.51.3 (5 cases) and pass; requirements check all pass; break-it all caught; full
+  suite no new failures. No paid call added.
