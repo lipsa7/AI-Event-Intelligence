@@ -376,6 +376,22 @@
    "find": "r\"|\\b(?!Washington\\b)(\" + _US_STATES",
    "replace": "r\"|\\bState\\s+of\\s+(?:\" + _US_STATES + r\")|\\b(\" + _US_STATES",
    "test": "tests/acceptance/test_r25_review_fixes.py"
+  },
+  {
+   "id": "R25",
+   "what": "count a state that is accused as the one suing",
+   "file": "services/enforcer_record.py",
+   "find": "accused(?!\\s+(?:of|by)\\b))\")",
+   "replace": "accused)\")",
+   "test": "tests/acceptance/test_r25_review_fixes.py"
+  },
+  {
+   "id": "R25",
+   "what": "count 'files' and 'sued by' as suing",
+   "file": "services/enforcer_record.py",
+   "find": "sues|sued(?!\\s+(?:by|over\\s+its)\\b)|filed",
+   "replace": "sues|sued|files|filed",
+   "test": "tests/acceptance/test_r25_review_fixes.py"
   }
  ]
 }

@@ -124,3 +124,27 @@ def test_the_state_of_washington_suing_still_counts():
     from services import enforcer_record
     assert enforcer_record.enforcer("The State of Washington sued Amazon on Monday") == "Washington Attorney General"
     assert enforcer_record.enforcer("Washington State sues Kraft Heinz") == "Washington Attorney General"
+
+
+# v13.51.5 (review session + own pass, 25 Dec): a state that is accused or sued is the defendant; "files" as documents
+@_pytest.mark.parametrize("text", [
+    "Florida accused of rushing the law through",
+    "Texas files show the company knew",
+    "Texas sued by Meta over its new age-check law",
+    "Utah accused by tech groups of violating the First Amendment",
+    "A complaint against the State of Ohio filed by residents of Columbus",
+])
+def test_a_state_accused_or_sued_is_not_the_enforcer(text):
+    from services import enforcer_record
+    assert "Attorney General" not in enforcer_record.enforcer(text)
+
+
+@_pytest.mark.parametrize("text, expected", [
+    ("State of California v OpenAI", "California Attorney General"),
+    ("Texas accused OpenAI of misleading parents", "Texas Attorney General"),
+    ("Texas sued Meta on Monday", "Texas Attorney General"),
+    ("The State of Texas filed a petition", "Texas Attorney General"),
+])
+def test_a_state_that_sues_still_counts(text, expected):
+    from services import enforcer_record
+    assert enforcer_record.enforcer(text) == expected

@@ -2127,3 +2127,12 @@ mind. Each fix has a test that failed on v13.51.1 (R25).
   Washington" / "Washington State". Named attorneys general ("Texas Attorney General Ken Paxton") are found as before.
 - Results: new tests failed on v13.51.3 (5 cases) and pass; requirements check all pass; break-it all caught; full
   suite no new failures. No paid call added.
+
+## v13.51.5 (25 Dec 2026) - a state that is accused or sued is the defendant
+- `enforcer_record.enforcer` (review session found the first three, own pass the rest): "Florida accused of rushing
+  the law" and "Texas sued by Meta" made the state the one suing, so a lawsuit against a state's law would hand the
+  writer that state's past cases as the plaintiff's base rate; "Texas files show the company knew" counted "files"
+  (documents) as suing; "State of California v OpenAI" (no dot) found nobody. Now "files" is not a suing word,
+  "accused of/by", "sued by" and "filed by" don't count, and "v" without a dot is accepted.
+- Results: new tests failed on v13.51.4 (6 cases) and pass; requirements check all pass; break-it all caught (49);
+  full suite no new failures. No paid call added.
