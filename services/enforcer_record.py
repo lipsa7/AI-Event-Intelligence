@@ -96,8 +96,10 @@ _AG_STATE = re.compile(r"\b(" + _US_STATES + r")(?:'s)?\s+(?:attorney general|At
 # / "accused by" make the state the defendant ("Florida accused of rushing the law", "Texas sued by Meta")
 # v13.52.2 (own bug check): "files"/"petitions" count only before what is filed ("Texas files suit", "Texas
 # petitions the court") - "Texas petitions show support" is a noun; "Texas files suit against Meta" found nobody
-_PARTY_VERBS = (r"(?:sues|sued(?!\s+(?:by|over\s+its)\b)|filed(?!\s+by\b)|is suing|has sued|brings|brought|"
-                r"files(?=\s+(?:suit|a|an|its|lawsuit|complaint|petition|charges)\b)|"
+# v13.52.3 (review session): a brief in someone else's case is not the state's own case ("Texas filed an amicus brief")
+_SIDE_BRIEF = r"(?!\s+(?:an?\s+|its\s+)?(?:amicus|friend-of-the-court|friend\s+of\s+the\s+court|brief)\b)"
+_PARTY_VERBS = (r"(?:sues|sued(?!\s+(?:by|over\s+its)\b)|filed(?!\s+by\b)" + _SIDE_BRIEF + r"|is suing|has sued|"
+                r"brings|brought|files" + _SIDE_BRIEF + r"(?=\s+(?:suit|a|an|its|lawsuit|complaint|petition|charges)\b)|"
                 r"petitions(?=\s+(?:the|a|an)\b)|petitioned|accuses|accused(?!\s+(?:of|by)\b))")
 _STATE_PARTY = re.compile(r"\b(?:the\s+)?State\s+of\s+(" + _US_STATES + r")\s+(?:" + _PARTY_VERBS + r"|v\.?(?=\s)|vs\.?(?=\s))"
                           r"|\b(?!Washington\b)(" + _US_STATES + r")\s+" + _PARTY_VERBS + r"\b"

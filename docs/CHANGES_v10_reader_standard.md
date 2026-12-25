@@ -2171,3 +2171,10 @@ mind. Each fix has a test that failed on v13.51.1 (R25).
   show support" counted as suing. "files"/"petitions" now count only as verbs before what is filed.
 - Results: new tests failed on v13.52.1 (3 cases) and pass; requirements check all pass; break-it 58 of 58 caught;
   full suite no new failures. No paid call added.
+
+## v13.52.3 (25 Dec 2026) - a side brief is not the state's own case (review session)
+- `enforcer_record.enforcer`: "Texas filed an amicus brief backing the parents" counted Texas as the one suing. A brief
+  in someone else's case (amicus, friend-of-the-court, "filed a brief") no longer counts; "Texas filed suit", "files a
+  lawsuit", "filed a petition" still do.
+- Results: new tests failed on v13.52.2 (3 cases) and pass; requirements check all pass; break-it 59 of 59 caught;
+  full suite no new failures. No paid call added.

@@ -453,8 +453,8 @@
    "id": "R25",
    "what": "'files suit' not counted as suing",
    "file": "services/enforcer_record.py",
-   "find": "files(?=\\s+(?:suit|a|an|its|lawsuit|complaint|petition|charges)\\b)|",
-   "replace": "",
+   "find": "(?=\\s+(?:suit|a|an|its|lawsuit|complaint|petition|charges)\\b)|\"",
+   "replace": "(?=\\s+NEVER\\b)|\"",
    "test": "tests/acceptance/test_r25_review_fixes.py"
   },
   {
@@ -463,6 +463,14 @@
    "file": "services/enforcer_record.py",
    "find": "petitions(?=\\s+(?:the|a|an)\\b)|",
    "replace": "petitions|",
+   "test": "tests/acceptance/test_r25_review_fixes.py"
+  },
+  {
+   "id": "R25",
+   "what": "count a side (amicus) brief as the state's own case",
+   "file": "services/enforcer_record.py",
+   "find": "filed(?!\\s+by\\b)\" + _SIDE_BRIEF + r\"|is suing",
+   "replace": "filed(?!\\s+by\\b)|is suing",
    "test": "tests/acceptance/test_r25_review_fixes.py"
   }
  ]

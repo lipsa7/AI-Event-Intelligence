@@ -134,6 +134,9 @@ def test_the_state_of_washington_suing_still_counts():
     "Utah accused by tech groups of violating the First Amendment",
     "A complaint against the State of Ohio filed by residents of Columbus",
     "Texas petitions show support for the bill",
+    "Texas filed an amicus brief backing the parents",
+    "Texas files a friend-of-the-court brief supporting the plaintiffs",
+    "The State of Texas filed a brief in support of the families",
 ])
 def test_a_state_accused_or_sued_is_not_the_enforcer(text):
     from services import enforcer_record
