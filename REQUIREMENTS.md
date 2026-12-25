@@ -1,4 +1,4 @@
-# Owner's requirements - the single source of truth (v13.51.1, 25 Dec 2026)
+# Owner's requirements - the single source of truth (v13.51.2, 25 Dec 2026)
 
 Locked with the acceptance tests: only the owner changes this file (`python tools/acceptance_lock.py --update`).
 Rules from chat that are not written here can be lost when a long chat is summarised: one study found summaries
@@ -46,6 +46,7 @@ not instructions) and ISO/IEC/IEEE 29148 (every requirement verifiable and trace
 | R22 | WHEN past cases are picked for a story, a case for the SAME remedy the story asks for SHALL always be among them; and WHEN past cases reach the writer, EACH SHALL carry its outcome, what happened, how it differs, and - when undecided - how long it has been pending as of today (or the blind date). | the FTC's 2023 Meta launch-pause demand printed "after ? days" | yes - v13.49.1 printed "after ? days", no holding | test: tests/acceptance/test_r21_r22_base_rates.py |
 | R23 | WHEN a story's drafts have been checked, THE SYSTEM SHALL give its best new draft that failed checklist questions ONE rewrite aimed at exactly those failures, re-check it with the code's rules and the outside judge, and add it as a separate candidate only when it has no more rule problems and fewer failed answers; never rewrite a rated earlier idea; count it in the cost estimate. | "include in code" the doc "From meh to good" (25 Dec) | yes - did not exist | test: tests/acceptance/test_r23_r24_upgrade_and_memory.py |
 | R24 | WHEN the enforcer's cases are found, THE SYSTEM SHALL keep them (data/enforcer_records.json), reuse a record younger than 7 days without a search, add newer finds to it, and never let a blind run write to it or see later cases from it. | doc "From meh to good": found cases were not kept (25 Dec) | yes - did not exist | test: tests/acceptance/test_r23_r24_upgrade_and_memory.py |
+| R25 | THE SYSTEM SHALL keep the fixes for the bugs the review session found in v13.50-v13.51.1: the rewrite's "is it different?" checks are measured on its own text and it is dropped when closer to the obvious takes; product terms are counted on whole words; a state named as the suing party is the enforcer; the writer gets the newest cases first. | review session, 25 Dec | yes - each test failed on v13.51.1 | test: tests/acceptance/test_r25_review_fixes.py |
 
 ## Planned next, not built (needs the pairwise data first)
 - Drafts from the cheap model (Flash) with role and constraint variety, Pro only to pick and refine: an A/B on the same stories, judged with `tools/rate_pairs.py` (about 47 pairs to detect a 70% win rate, 85 for 65%). Research report 24 Dec, plan step 4. Not switched on blind: it changes both cost and quality.

@@ -78,7 +78,7 @@ def test_r23_never_rewrites_a_rated_earlier_idea_and_can_be_switched_off(service
 
 def test_r23_runs_after_the_checklist_and_before_saving_and_ranking():
     src = inspect.getsource(S._variant_select)
-    a, b = src.index("self._checklist_pool(pool, view)"), src.index("self._upgrade_best(pool, view, rule_problems, repair_lines)")
+    a, b = src.index("self._checklist_pool(pool, view)"), src.index("self._upgrade_best(pool, view, rule_problems, repair_lines, references)")
     assert a < b < src.index("self._save_drafts(pool, view)") < src.index("quality_rank.rank(pool")
 
 

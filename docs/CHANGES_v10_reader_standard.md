@@ -2090,3 +2090,19 @@ to gate Meta's launches on an assessor was still undecided 20 months later. The 
 - The R22 tests now build their own library (six stronger-scoring monitor cases plus the seed) instead of depending
   on the local data file; one checks the word path, one the embeddings path.
 - Results: requirements check all pass; break-it 38 of 38 caught; full suite no new failures.
+
+## v13.51.2 (25 Dec 2026) - bugs found by the review session in v13.50-v13.51.1
+All passed the requirements check, break-it and the full suite: the tests covered only the cases the author had in
+mind. Each fix has a test that failed on v13.51.1 (R25).
+- `_upgrade_best`: the rewrite carried the ORIGINAL's "is it different?" scores, so a rewrite that slid into the
+  obvious take still scored as different. Now measured on its own text (`_measure_difference`) and kept only if no
+  closer to the published analysis and the obvious takes than the original (when the original was measured).
+- `enforcer_record.summary`: product terms matched inside words ("age" in "payment management", "usage"); now
+  whole words.
+- `enforcer_record.enforcer`: "Texas sues OpenAI" and "The State of Texas filed a petition" found no enforcer, so no
+  lookup ran; a state named as the suing party now counts.
+- `enforcer_record.lookup`: the writer got the first cases found; now the newest, by outcome date (pending: filing
+  date), capped after sorting.
+- Not a bug on the owner's laptop: the reviewer ratings (rows 91-94) are in her local ratings file, which the app
+  loads (94 ratings); data/ is kept out of git by her rule, so they are not on GitHub.
+- Results: requirements check all pass (R1-R7, R9, R12-R25); break-it 43 of 43 caught; full suite no new failures.

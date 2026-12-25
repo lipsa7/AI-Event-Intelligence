@@ -269,7 +269,7 @@
    "id": "R23",
    "what": "skip the upgrade in selection",
    "file": "services/research_orchestrator_service.py",
-   "find": "            self._upgrade_best(pool, view, rule_problems, repair_lines)   # v13.51",
+   "find": "            self._upgrade_best(pool, view, rule_problems, repair_lines, references)   # v13.51",
    "replace": "            pass   # v13.51",
    "test": "tests/acceptance/test_r23_r24_upgrade_and_memory.py"
   },
@@ -304,6 +304,46 @@
    "find": "    tag = \"remedy-\" + key.replace(\"_\", \"-\") if key else \"\"",
    "replace": "    tag = \"\"",
    "test": "tests/acceptance/test_r21_r22_base_rates.py"
+  },
+  {
+   "id": "R25",
+   "what": "carry the original's difference scores to the rewrite",
+   "file": "services/research_orchestrator_service.py",
+   "find": "            self._measure_difference(candidate, view, references)\n",
+   "replace": "            candidate[\"metadata\"].update({k: meta[k] for k in (\"semantic_novelty\", \"predictability\") if k in meta})\n",
+   "test": "tests/acceptance/test_r25_review_fixes.py"
+  },
+  {
+   "id": "R25",
+   "what": "keep a rewrite that is more obvious",
+   "file": "services/research_orchestrator_service.py",
+   "find": "                        and not_more_obvious)",
+   "replace": "                        )",
+   "test": "tests/acceptance/test_r25_review_fixes.py"
+  },
+  {
+   "id": "R25",
+   "what": "match product terms inside words again",
+   "file": "services/enforcer_record.py",
+   "find": "            re.search(r\"(?<![a-z])\" + re.escape(w) + r\"(?![a-z])\", t) for w in words)",
+   "replace": "            w in t for w in (\"age\",) + tuple(words))",
+   "test": "tests/acceptance/test_r25_review_fixes.py"
+  },
+  {
+   "id": "R25",
+   "what": "ignore a state named as the party",
+   "file": "services/enforcer_record.py",
+   "find": "    party = _STATE_PARTY.search(raw)\n    if party:",
+   "replace": "    party = None\n    if party:",
+   "test": "tests/acceptance/test_r25_review_fixes.py"
+  },
+  {
+   "id": "R25",
+   "what": "give the writer the first cases found",
+   "file": "services/enforcer_record.py",
+   "find": "    rows = newest_first(_as_of_cut(list(merged.values()), cutoff))[:MAX_ROWS]",
+   "replace": "    rows = _as_of_cut(list(merged.values()), cutoff)[:MAX_ROWS]",
+   "test": "tests/acceptance/test_r25_review_fixes.py"
   }
  ]
 }

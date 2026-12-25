@@ -19099,7 +19099,7 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                 earlier["metadata"]["exploration_combination"] = list(view.get("labels") or [])   # v13.48: its story
                 pool.append(earlier)
             self._checklist_pool(pool, view)   # v13.49: atomic yes/no checks from the owner's rejection reasons
-            self._upgrade_best(pool, view, rule_problems, repair_lines)   # v13.51: one checklist-led rewrite
+            self._upgrade_best(pool, view, rule_problems, repair_lines, references)   # v13.51: one checklist-led rewrite
             self._save_drafts(pool, view)   # v13.48: every draft with its checks, for free replays
             ordered = quality_rank.rank(pool, quality_rank.load_learner())
             ranked = quality_rank.select(ordered)
@@ -19178,7 +19178,24 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                                            outside_judge.ask)
             item["metadata"] = dict(meta, checklist=result)
 
-    def _upgrade_best(self, pool: list[dict[str, Any]], view: Mapping[str, Any], rule_problems, repair_lines) -> None:
+    def _measure_difference(self, item: dict[str, Any], view: Mapping[str, Any], references) -> None:
+        """v13.51.2: the "is it different?" checks on THIS text - closeness to published analysis and earlier
+        insights (semantic_novelty) and to what fresh models write from the bare news (predictability)."""
+        from services import predictability, semantic_novelty
+        meta = dict(_as_mapping(item.get("metadata")))
+        text = _clean(item.get("insight") or item.get("text"))
+        try:
+            if references:
+                meta["semantic_novelty"] = semantic_novelty.check(text, references)
+            predicted = self._story_predictions(view) if predictability.on() else []
+            if predicted:
+                meta["predictability"] = predictability.check(text, predicted)
+        except Exception as error:
+            logger.info("difference check of the rewrite failed: %s", type(error).__name__)
+        item["metadata"] = meta
+
+    def _upgrade_best(self, pool: list[dict[str, Any]], view: Mapping[str, Any], rule_problems, repair_lines,
+                      references=()) -> None:
         """v13.51 (REQUIREMENTS.md R23; doc "From meh to good", 25 Dec): the story's best new draft that failed
         checklist questions gets ONE rewrite aimed at exactly those failures (variant_view.CHECKLIST_FIXES). The
         rewrite is checked again in full - the code's rule checks and the outside judge's checklist - and joins the
@@ -19205,7 +19222,10 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                 return
             new_problems = rule_problems(repaired)
             old_problems = [p for p in (meta.get("variant_structure") or []) if p not in {"ok", "premortem_risk_in_evidence"}]
-            new_meta = {k: v for k, v in _as_mapping(repaired.get("metadata")).items() if k != "checklist"}
+            # v13.51.2 (bug found by the review session): the rewrite carried the ORIGINAL's checklist, "is it
+            # different?" scores and ranking, so a rewrite that slid into the obvious take still scored as different
+            new_meta = {k: v for k, v in _as_mapping(repaired.get("metadata")).items()
+                        if k not in {"checklist", "semantic_novelty", "predictability", "quality_rank"}}
             new_meta.update(variant_structure=new_problems or ["ok"], upgraded_from=_clean(original.get("insight"))[:300],
                             upgrade_targets=bad)
             try:
@@ -19215,12 +19235,19 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
             except Exception:
                 new_meta["rubric"] = meta.get("rubric")
             candidate = dict(repaired, metadata=new_meta)
+            self._measure_difference(candidate, view, references)
             self._checklist_pool([candidate], view)
             new_bad = _as_mapping(_as_mapping(candidate.get("metadata")).get("checklist")).get("bad")
             checked = _as_mapping(_as_mapping(candidate.get("metadata")).get("checklist")).get("checked")
-            accepted = bool(checked) and len(new_problems) <= len(old_problems) and len(new_bad or []) < len(bad)
+            # v13.51.2: and no closer to the published analysis or the obvious takes than the original; when the
+            # original's difference was measured, the rewrite's must be too
+            old_diff, new_diff = quality_rank.difference(meta), quality_rank.difference(_as_mapping(candidate.get("metadata")))
+            not_more_obvious = old_diff is None or (new_diff is not None and new_diff >= old_diff)
+            accepted = (bool(checked) and len(new_problems) <= len(old_problems) and len(new_bad or []) < len(bad)
+                        and not_more_obvious)
             logger.info("upgrade=%s", json.dumps({"targets": bad, "new_failed": new_bad, "rule_problems_before":
-                                                  len(old_problems), "after": len(new_problems), "accepted": accepted}))
+                                                  len(old_problems), "after": len(new_problems), "different_before":
+                                                  old_diff, "different_after": new_diff, "accepted": accepted}))
             if accepted:
                 pool.append(candidate)
         except Exception as error:

@@ -61,6 +61,15 @@ def _save_cache(who: str, rows: Sequence[Mapping[str, Any]], looked_up: str) -> 
         pass
 
 
+def newest_first(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """v13.51.2 (bug found by the review session): the writer gets the most recent cases, not the first found -
+    ordered by outcome date (pending ones by filing date), newest first."""
+    def when(r):
+        out = _clean(r.get("outcome_date"))
+        return out[:10] if re.match(r"\d{4}-\d{2}-\d{2}", out) else _clean(r.get("filed"))[:10]
+    return sorted((dict(r) for r in rows), key=when, reverse=True)
+
+
 def _as_of_cut(rows: Sequence[Mapping[str, Any]], cutoff: str) -> list[dict[str, Any]]:
     """Saved rows seen from a blind run's date: later cases dropped, later outcomes hidden."""
     out = []
@@ -80,6 +89,9 @@ _US_STATES = ("Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|D
               "South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington|West Virginia|Wisconsin|Wyoming")
 _AG_NAMED = re.compile(r"\b(?:(" + _US_STATES + r")\s+)?Attorney General\s+([A-Z][a-z]+(?:\s+[A-Z]\.)?\s+[A-Z][a-z]+)")
 _AG_STATE = re.compile(r"\b(" + _US_STATES + r")(?:'s)?\s+(?:attorney general|Attorney General|AG)\b")
+_STATE_PARTY = re.compile(r"\b(?:the\s+)?(?:State\s+of\s+)?(" + _US_STATES + r")\s+(?:sues|sued|files|filed|"
+                          r"is suing|has sued|brings|brought|petitions|petitioned|accuses|accused)\b"
+                          r"|\bState\s+of\s+(" + _US_STATES + r")\b")
 _AGENCIES = (("Federal Trade Commission", ("federal trade commission", " ftc ")),
              ("Securities and Exchange Commission", ("securities and exchange commission", " sec ")),
              ("Department of Justice", ("department of justice", " doj ")),
@@ -106,6 +118,11 @@ def enforcer(text: str) -> str:
     state = _AG_STATE.search(raw)
     if state:
         return f"{state.group(1)} Attorney General"
+    # v13.51.2 (bug found by the review session): "Texas sues OpenAI", "The State of Texas filed a petition" - a
+    # state named as the suing party is its attorney general's case
+    party = _STATE_PARTY.search(raw)
+    if party:
+        return f"{party.group(1) or party.group(2)} Attorney General"
     folded = f" {raw.casefold()} "
     for name, words in _AGENCIES:
         if any(w in folded for w in words):
@@ -145,7 +162,7 @@ def parse(lines: Sequence[tuple[Sequence[str], Sequence[Mapping[str, str]]]], cu
                      "days": _days(filed, when) if re.match(r"\d{4}-\d{2}-\d{2}", when) else None,
                      "source_url": _clean(_as_map(sources[0]).get("url")) if sources else "",
                      "source_title": _clean(_as_map(sources[0]).get("title")) if sources else ""})
-    return rows[:MAX_ROWS]
+    return rows   # v13.51.2: capped after newest_first, not here (the first 8 found were kept)
 
 
 def _as_map(value: Any) -> Mapping[str, Any]:
@@ -159,12 +176,18 @@ def summary(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     settled = [r for r in rows if "settle" in (r.get("outcome") or "")]
     days = [r["days"] for r in done if isinstance(r.get("days"), int) and r["days"] >= 0]
     def has(r, words):
+        # v13.51.2 (bug found by the review session): whole words only - "age" matched "payment management" and
+        # "usage data", so cases with no product terms were counted as product limits
         t = (r.get("terms") or "").casefold()
-        return t not in {"", "none", "not reported"} and any(w in t for w in words)
+        return t not in {"", "none", "not reported"} and any(
+            re.search(r"(?<![a-z])" + re.escape(w) + r"(?![a-z])", t) for w in words)
     return {"cases": len(rows), "resolved": len(done), "settled": len(settled),
             "pending": len(rows) - len(done), "median_days_to_outcome": int(median(days)) if days else None,
-            "with_product_terms": sum(1 for r in done if has(r, ("limit", "change", "design", "default", "block",
-                                                                  "verify", "age", "feature", "delete", "stop"))),
+            "with_product_terms": sum(1 for r in done if has(r, (
+                "limit", "limits", "limited", "change", "changes", "design", "default", "defaults", "block",
+                "blocked", "blocks", "verify", "verification", "age verification", "age assurance", "age gate",
+                "feature", "features", "delete", "deletion", "stop", "ban", "banned", "restrict", "restriction",
+                "restrictions", "time limit", "parental"))),
             "with_launch_approval": sum(1 for r in done if has(r, ("approval before", "pre-release", "pre-launch",
                                                                     "before launch", "before release",
                                                                     "before releasing", "evaluator")))}
@@ -224,7 +247,7 @@ def lookup(text: str, answer: Callable[[str], Mapping[str, Any]] | None, as_of: 
     today = (as_of or date.today().isoformat())[:10]
     age = _days(_clean(saved.get("looked_up")), today) if saved.get("looked_up") else None
     if saved.get("rows") and age is not None and 0 <= age <= STALE_DAYS:   # v13.51: reuse, no search
-        rows = _as_of_cut(saved["rows"], cutoff)[:MAX_ROWS]
+        rows = newest_first(_as_of_cut(saved["rows"], cutoff))[:MAX_ROWS]
         receipt.update(rows=len(rows), reused_from=saved.get("looked_up"), **summary(rows))
         return who, rows, receipt
     from services import legal_context
@@ -238,7 +261,7 @@ def lookup(text: str, answer: Callable[[str], Mapping[str, Any]] | None, as_of: 
         _save_cache(who, found, today)
     merged = {(_clean(r.get("defendant")).casefold(), _clean(r.get("filed"))[:7]): r
               for r in list(saved.get("rows") or []) + found}
-    rows = _as_of_cut(list(merged.values()), cutoff)[:MAX_ROWS]
+    rows = newest_first(_as_of_cut(list(merged.values()), cutoff))[:MAX_ROWS]
     receipt["rows"] = len(rows)
     receipt.update(summary(rows))
     return who, rows, receipt
