@@ -94,7 +94,8 @@ def test_r29_questions_then_two_short_writer_briefs(monkeypatch):
                                                            "angle": "expert", "url": "https://x"}],
             "procedure_block": "PROCEDURE: temporary injunction hearing within 14 days of the application"}
     lenses, receipt = question_writer.lenses(view, RECORDS, _fake_ask(calls))
-    assert len(calls) == 1 + len(question_writer.QUESTIONS)          # one fact sheet + one call per question
+    # one fact sheet + one read of the expert takes + one call per question
+    assert len(calls) == 1 + 1 + len(question_writer.QUESTIONS)
     assert receipt["facts"] == 3 and receipt["answerable"] == 3
     names = [l["name"] for l in lenses]
     assert names == ["question:remedy_fit", "question:who_changes"]   # furthest from the published take first
@@ -164,3 +165,29 @@ def test_r29_try_variants_has_both_switches():
     from pathlib import Path
     src = (Path(__file__).resolve().parents[2] / "try_variants.py").read_text(encoding="utf-8")
     assert '"--writer"' in src and '"--replay-mixed"' in src and 'os.environ["EVENT_INTELLIGENCE_REPLAY"] = "mixed"' in src
+
+
+# ------------------------------------------------------------------ R29 (v13.55): questions learned from the experts
+def test_r29_questions_are_learned_from_the_storys_own_expert_takes(monkeypatch):
+    from services import semantic_novelty
+    monkeypatch.setattr(semantic_novelty, "check", lambda *a, **k: {"checked": False})
+    calls = []
+    base = _fake_ask([])
+
+    def ask(prompt):
+        calls.append(prompt)
+        if prompt.startswith("Below are EXPERT TAKES"):
+            return {"questions": [{"question": "Does a model-only evaluator reach product-layer child-safety failures?",
+                                   "from": "T1"},
+                                  {"question": question_writer.QUESTIONS[0][1], "from": "T1"},   # repeats a fixed one
+                                  {"question": "not a question", "from": "T1"}]}
+        if "model-only evaluator" in prompt:
+            return {"answer": "No: F1 gates models, not the app's design F3", "facts": [1, 3], "answerable": True}
+        return base(prompt)
+    view = {"labels": ["Texas sues OpenAI"], "analysis": [
+        {"snippet": "A model-only evaluator misses product-layer child-safety failures", "angle": "think_tank",
+         "url": "https://cloudsecurityalliance.org/x", "title": "cloudsecurityalliance.org"}]}
+    lenses, receipt = question_writer.lenses(view, RECORDS, ask)
+    assert receipt["expert_questions"] == [{"question": "Does a model-only evaluator reach product-layer child-safety "
+                                                        "failures?", "source": "learned from cloudsecurityalliance.org"}]
+    assert any("model-only evaluator reach" in c for c in calls if c.startswith("Answer the QUESTION"))

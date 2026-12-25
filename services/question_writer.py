@@ -23,6 +23,11 @@ How
    published takes it must beat, the court calendar) - passed to the writer as a "compact" lens, so the output
    schema and every check after it are unchanged; no evidence digest, no 26 blocks.
 5. In this mode the checks are labels: no repair, shortening or rewrite calls (research_orchestrator_service).
+
+v13.55 (owner, 25 Dec: "take from current expert views - reason yourself"): the story's OWN expert takes, found by the
+consensus search, are read once (one Flash call) for the question each author asked of the case to reach their point;
+up to MINED of those questions are asked of the fact sheet beside the fixed six. The pick still prefers the answers
+furthest from what the experts published - their questions are used, their conclusions are what to beat.
 """
 from __future__ import annotations
 
@@ -35,6 +40,7 @@ VERSION = "question-writer-v1"
 MAX_FACTS = 30
 PICK = 2
 MIN_FACTS_CITED = 2
+MINED = 3   # v13.55: questions learned from the story's own expert takes
 
 # (name, question, source) - the questions behind the expert pieces rated above the app's best
 QUESTIONS: tuple[tuple[str, str, str], ...] = (
@@ -153,6 +159,41 @@ def sheet_text(facts: Sequence[Mapping[str, Any]]) -> str:
                      for f in facts)
 
 
+# ------------------------------------------------------------------ 2a. questions learned from the experts (v13.55)
+def expert_questions_prompt(view: Mapping[str, Any]) -> str:
+    from services import idea_list
+    takes = idea_list.expert_takes(view, limit=8)
+    if not takes:
+        return ""
+    lines = "\n".join(f"T{n} ({t['site']}): {t['snippet']}" for n, t in enumerate(takes, start=1))
+    fixed = "\n".join(f"- {q}" for _, q, _ in QUESTIONS)
+    return ("Below are EXPERT TAKES published on this story. For each take that makes an analytical point (not a news "
+            "summary), work out the QUESTION its author asked of the case to reach that point - e.g. \"does the remedy "
+            "fit the harm alleged?\". Write each as a general question an analyst could ask of this story's facts. Keep "
+            f"at most {MINED}, the sharpest, and leave out any that repeats one of these ALREADY-ASKED questions:\n"
+            + fixed + "\n\nSTORY: " + " | ".join(_clean(x) for x in view.get("labels") or [])[:300]
+            + "\n\nEXPERT TAKES:\n" + lines
+            + '\n\nReturn JSON: {"questions":[{"question":"...","from":"T1"}]}')
+
+
+def parse_expert_questions(answer: Any, view: Mapping[str, Any]) -> list[tuple[str, str, str]]:
+    from services import idea_list
+    takes = idea_list.expert_takes(view, limit=8)
+    out, seen = [], {q.casefold() for _, q, _ in QUESTIONS}
+    for raw in _json(answer).get("questions") or []:
+        raw = _map(raw)
+        question = _clean(raw.get("question"))[:300]
+        if not question or question.casefold() in seen or not question.endswith("?"):
+            continue
+        seen.add(question.casefold())
+        m = re.match(r"T(\d+)", _clean(raw.get("from")))
+        site = takes[int(m.group(1)) - 1]["site"] if m and 0 < int(m.group(1)) <= len(takes) else "expert take"
+        out.append((f"expert_{len(out) + 1}", question, f"learned from {site}"))
+        if len(out) >= MINED:
+            break
+    return out
+
+
 # ------------------------------------------------------------------ 2. expert questions
 def question_prompt(facts: Sequence[Mapping[str, Any]], question: str) -> str:
     return ("Answer the QUESTION as an expert analyst, using ONLY the FACT SHEET. At most 120 words. Cite the facts you "
@@ -254,8 +295,16 @@ def lenses(view: Mapping[str, Any], records: Sequence[Any], ask: Callable[[str],
     if len(facts) < 3:
         receipt["failed"] = "too few facts"
         return [], receipt
+    mined: list[tuple[str, str, str]] = []
+    prompt = expert_questions_prompt(view)
+    if prompt:   # v13.55: the questions behind this story's own expert takes
+        try:
+            mined = parse_expert_questions(ask(prompt), view)
+        except Exception as error:
+            receipt["expert_questions_failed"] = type(error).__name__
+    receipt["expert_questions"] = [{"question": q, "source": s} for _, q, s in mined]
     answers = []
-    for name, question, source in QUESTIONS:
+    for name, question, source in list(QUESTIONS) + mined:
         receipt["questions"] += 1
         try:
             a = parse_answer(ask(question_prompt(facts, question)), facts)

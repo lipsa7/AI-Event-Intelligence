@@ -568,6 +568,14 @@
    "find": "        if question_writer.on():   # v13.54: in the questions-first writer the checks are labels, never rewrites\n            return None",
    "replace": "        if False:\n            return None",
    "test": "tests/acceptance/test_r28_r29_questions_writer.py"
+  },
+  {
+   "id": "R29",
+   "what": "ignore the questions learned from the story's expert takes",
+   "file": "services/question_writer.py",
+   "find": "    for name, question, source in list(QUESTIONS) + mined:",
+   "replace": "    for name, question, source in list(QUESTIONS):",
+   "test": "tests/acceptance/test_r28_r29_questions_writer.py"
   }
  ]
 }

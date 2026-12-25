@@ -2215,3 +2215,11 @@ mind. Each fix has a test that failed on v13.51.1 (R25).
 - Results: new tests failed on v13.53 and pass; requirements check all pass; break-it 71 of 71 caught; full suite no
   new failures. The default writer is unchanged; NOT VERIFIED whether the new writer writes better - the blind
   comparison decides.
+
+## v13.55 (25 Dec 2026) - the questions-first writer learns its questions from the story's own expert takes
+- Owner: "take from current expert views - reason yourself". `question_writer`: one Flash call reads the story's expert
+  takes (found by the consensus search) for the question each author asked of the case; up to 3 such questions (not
+  repeating the fixed six, each ending in "?") are asked of the fact sheet beside the six. The pick still prefers the
+  answers furthest from what the experts published - their questions are used, their conclusions are what to beat.
+- Results: new test failed on v13.54 and passes; requirements check all pass; break-it 72 of 72 caught; full suite no
+  new failures. Adds 1 + up to 3 small Flash calls a story, questions-first mode only.
