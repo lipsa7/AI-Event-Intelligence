@@ -818,6 +818,11 @@ def reset_run_counters() -> None:
         _SEEN_PROMPTS.clear()
         _DUPLICATES["count"] = 0
         _CACHE_STATS.update(created=0, used=0, failed=0)
+    try:   # v13.52.1 (review session): the search check starts from zero each run - in the app it added up runs
+        from services import grounded_search
+        grounded_search.reset_answer_stats()
+    except Exception:
+        pass
 
 
 # v13.43 (cost optimisation, same quality): the Flex tier runs the SAME model at half the Standard price

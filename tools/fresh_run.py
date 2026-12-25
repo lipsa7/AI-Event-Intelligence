@@ -329,6 +329,12 @@ def run(topic: str, max_calls: int, blind: bool, as_of: str, stories: int = 0, f
                 print(f"Flex: {flex.get('served')} served at half price, {flex.get('fell_back')} fell back to Standard")
     except Exception:
         pass
+    try:   # v13.52.1 (review session): a full run prints the search check too, not only try_variants
+        from services import grounded_search as _gs
+        if _gs.search_check_line():
+            print(_gs.search_check_line())
+    except Exception:
+        pass
     print(f"\nNext: python try_variants.py {report.get('run_id')} --slots 8   (re-test generation on these stories "
           "without new retrieval; try_variants sets its own per-slot ceiling)")
     return 0

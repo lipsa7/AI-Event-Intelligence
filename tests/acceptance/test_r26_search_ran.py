@@ -34,6 +34,7 @@ def _helper(replies, monkeypatch):
     monkeypatch.setattr(grounded_search, "_account", lambda *a, **k: None)
     monkeypatch.delenv("EVENT_INTELLIGENCE_RECORD", raising=False)
     monkeypatch.setattr(grounded_search, "ANSWER_STATS", {k: 0 for k in grounded_search.ANSWER_STATS})
+    monkeypatch.setattr(grounded_search, "ANSWER_STEPS", [])
     return GeminiGroundedSearch(llm, max_calls=10, model_name="gemini-3.5-flash-lite"), calls
 
 
@@ -110,3 +111,20 @@ def test_the_budget_counts_the_retries(monkeypatch):
 def test_try_variants_prints_the_search_check():
     from pathlib import Path
     assert "print(_gs.search_check_line())" in (Path(__file__).resolve().parents[2] / "try_variants.py").read_text(encoding="utf-8")
+
+
+def test_the_search_check_starts_from_zero_each_run(monkeypatch):
+    # v13.52.1 (review session): in the app several runs share one process
+    helper, calls = _helper([_response("RESULT | x", "https://a.gov/1")], monkeypatch)
+    helper._answer_live("q")
+    assert grounded_search.ANSWER_STATS["asked"] == 1 and grounded_search.ANSWER_STEPS
+    from services import gemini_llm_service
+    gemini_llm_service.reset_run_counters()
+    assert grounded_search.ANSWER_STATS["asked"] == 0 and not grounded_search.ANSWER_STEPS
+    assert grounded_search.search_check_line() == ""
+
+
+def test_a_full_run_prints_the_search_check():
+    from pathlib import Path
+    text = (Path(__file__).resolve().parents[2] / "tools" / "fresh_run.py").read_text(encoding="utf-8")
+    assert "print(_gs.search_check_line())" in text

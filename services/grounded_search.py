@@ -124,6 +124,13 @@ SEARCH_FIRST = ("Run a Google Search before answering and answer only from what 
 RETRY_CALLS = 3   # at worst per answer: search-first retry, stronger model, plain search
 
 
+def reset_answer_stats() -> None:
+    """v13.52.1: called at each run's start (gemini_llm_service.reset_run_counters)."""
+    for k in ANSWER_STATS:
+        ANSWER_STATS[k] = 0
+    ANSWER_STEPS.clear()
+
+
 def _count_step(step: str) -> None:
     ANSWER_STATS[step] = ANSWER_STATS.get(step, 0) + 1
 

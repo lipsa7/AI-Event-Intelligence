@@ -2152,3 +2152,10 @@ mind. Each fix has a test that failed on v13.51.1 (R25).
   estimate; search budget cap 500 -> 1500 (15 stories x 74). try_variants VERSION label fixed (said v13.47.2).
 - Results: new tests (fake model that never searches) failed on v13.51.5 (7 of 7) and pass; requirements check all
   pass; break-it 54 of 54 caught; full suite no new failures. Typical extra cost: a few cheap calls a story.
+
+## v13.52.1 (25 Dec 2026) - the search check per run, and in full runs (review session)
+- `grounded_search.reset_answer_stats`, called from `gemini_llm_service.reset_run_counters` at each run's start: the
+  search check added up every earlier run's questions when the app ran several in one session.
+- `tools/fresh_run.py` prints the SEARCH CHECK lines too (only try_variants did).
+- Results: new tests failed on v13.52 and pass; requirements check all pass; break-it 56 of 56 caught; full suite no
+  new failures. No paid call added.

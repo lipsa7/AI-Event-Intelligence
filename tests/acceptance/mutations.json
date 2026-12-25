@@ -432,6 +432,22 @@
    "find": "            print(_gs.search_check_line())",
    "replace": "            pass",
    "test": "tests/acceptance/test_r26_search_ran.py"
+  },
+  {
+   "id": "R26",
+   "what": "never reset the search check between runs",
+   "file": "services/gemini_llm_service.py",
+   "find": "        grounded_search.reset_answer_stats()\n",
+   "replace": "        pass\n",
+   "test": "tests/acceptance/test_r26_search_ran.py"
+  },
+  {
+   "id": "R26",
+   "what": "a full run prints no search check",
+   "file": "tools/fresh_run.py",
+   "find": "            print(_gs.search_check_line())\n",
+   "replace": "            pass\n",
+   "test": "tests/acceptance/test_r26_search_ran.py"
   }
  ]
 }
