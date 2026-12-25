@@ -2178,3 +2178,40 @@ mind. Each fix has a test that failed on v13.51.1 (R25).
   lawsuit", "filed a petition" still do.
 - Results: new tests failed on v13.52.2 (3 cases) and pass; requirements check all pass; break-it 59 of 59 caught;
   full suite no new failures. No paid call added.
+
+## v13.53 (25 Dec 2026) - the enforcer's record is used, not only passed (R27)
+- Run of 25 Dec (v13.52.3): every search came back with sources and Paxton's and Bonta's 8-case records reached the
+  writer, but no draft of 8 used them - all failed the checklist's "base rate or precedent". The record was the 21st
+  of 26 evidence blocks in an ~18,000-word prompt.
+- `variant_view.move_instruction`: past cases, base rates, same-remedy cases and the enforcer's record now come last,
+  right before the task (Liu et al., "Lost in the Middle", TACL 2024: models use the start and end of a long prompt
+  and miss the middle).
+- `analytic_moves`: new move "enforcer_base_rate" - start from the enforcer's record (COUNTED BY CODE line, an
+  EVID-ENFORCER id), argue in one step why this case follows or breaks it, and start the forecast from its rate
+  (outside view: Kahneman & Lovallo 1993; Green & Armstrong 2007). Strongest signal when the record has resolved
+  cases, so one of the 4 writer candidates always takes it; a learned move never replaces it. Same number of calls.
+- `enforcer_record`: a case filed and settled the same day (complaint filed with its settlement) is labelled "filed
+  together with its settlement - no litigation" and kept out of the median time to an outcome (Bonta's record said
+  "median 0 days"); the block says its rows are UNCHECKED search results - attribute every figure, never state one
+  as fact, leave out implausible ones (California v. Meta showed "$17 billion").
+- Results: new tests failed on v13.52.3 (4 of 4) and pass; requirements check all pass; break-it 63 of 63 caught;
+  full suite no new failures. No paid call added.
+
+## v13.54 (25 Dec 2026) - reasoning and expert takes shown (R28); questions-first writer behind a switch (R29)
+- Idea list (printout and dashboard): each idea shows the REASONING stored with it - its mechanism steps with their
+  record IDs, why published analysis misses it, the rival explanation, the past case used - and each story shows the
+  BEST EXPERT TAKES FOUND ON THE WEB (the consensus search's published analyses, law-firm and policy first, one per
+  site, with links; labelled not checked, not ranked). Both existed in the run and were never printed. No calls.
+- `services/question_writer.py` (EVENT_INTELLIGENCE_WRITER=questions, or try_variants --writer questions): a Flash
+  fact sheet (<= 30 facts; a fact whose record ID is not real is dropped, a quote not found in its record removed);
+  six fixed expert questions answered from the sheet (remedy fit - CSA note; who changes behaviour - Daily Journal;
+  arithmetic against a denominator - FT Lex; enforcer track record - outside view; filing vs coverage; next court
+  step); only answers citing >= 2 facts compete, the 2 furthest from the published takes are written by one Pro call
+  each with a short brief (no evidence digest, no 26 blocks; same output schema, so every check is unchanged); in
+  this mode the checks are labels - no repair, shortening or rewrite calls. Research: Levy et al. ACL 2024 (longer
+  inputs, worse reasoning); Liu et al. TACL 2024 (lost in the middle); Zhou et al. ICLR 2023 (least-to-most).
+- `replay_cache` mode "mixed" (EVENT_INTELLIGENCE_REPLAY=mixed, or try_variants --replay-mixed): recorded answers are
+  reused, only new prompts are asked live (and recorded) - the new writer runs on the 25 Dec run's saved searches.
+- Results: new tests failed on v13.53 and pass; requirements check all pass; break-it 71 of 71 caught; full suite no
+  new failures. The default writer is unchanged; NOT VERIFIED whether the new writer writes better - the blind
+  comparison decides.

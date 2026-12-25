@@ -62,6 +62,50 @@ def _map(value: Any) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
 
 
+def reasoning(candidate: Mapping[str, Any]) -> list[str]:
+    """v13.54 (owner, 25 Dec: "why do the drafts show no reasoning"): the reasoning the writer stored with a draft -
+    its mechanism chain (each step with the records it cites), why the published view misses it, the rival
+    explanation and the past case used - as short lines for the idea list. It existed and was never printed."""
+    c = _map(candidate)
+    vp = _map(c.get("variant_perception")) or _map(_map(c.get("metadata")).get("variant_perception"))
+    out = []
+    for n, step in enumerate(_list(vp.get("mechanism_chain")), start=1):
+        step = _map(step)
+        if _clean(step.get("step")):
+            ids = [_clean(e) for e in _list(step.get("evidence_ids")) if _clean(e)][:3]
+            out.append(f"{n}. {_clean(step.get('step'))[:300]}" + (f" [{', '.join(ids)}]" if ids else ""))
+    for label, key in (("Why published analysis misses it", "why_consensus_misses_it"),
+                       ("Rival explanation", "rival_hypothesis"), ("Assumes", "load_bearing_assumption")):
+        if _clean(vp.get(key)):
+            out.append(f"{label}: {_clean(vp.get(key))[:300]}")
+    if _clean(vp.get("case_id")):
+        out.append(f"Past case used: {_clean(vp.get('case_id'))}"
+                   + (f" - differs: {_clean(vp.get('disanalogy'))[:200]}" if _clean(vp.get("disanalogy")) else ""))
+    return out[:9]
+
+
+ANGLE_ORDER = ("expert", "think_tank", "analysis", "filing", "official", "policy", "market")
+
+
+def expert_takes(view: Mapping[str, Any], limit: int = 5) -> list[dict[str, str]]:
+    """v13.54 (owner, 25 Dec: "why doesn't the app show the expert pieces it finds"): the published analyses the
+    consensus search found for a story, with their links - shown beside the ideas as found on the web (not checked,
+    not ranked by quality). Law-firm and policy analysis first; one per site."""
+    rows, seen = [], set()
+    items = [_map(a) for a in _list(_map(view).get("analysis")) if _clean(_map(a).get("snippet")) and _clean(_map(a).get("url"))]
+    items.sort(key=lambda a: ANGLE_ORDER.index(_clean(a.get("angle"))) if _clean(a.get("angle")) in ANGLE_ORDER else 9)
+    for a in items:
+        site = _clean(a.get("title")) or _clean(a.get("url"))[:60]
+        if site in seen:
+            continue
+        seen.add(site)
+        rows.append({"site": site, "url": _clean(a.get("url")), "snippet": _clean(a.get("snippet"))[:300],
+                     "angle": _clean(a.get("angle"))})
+        if len(rows) >= limit:
+            break
+    return rows
+
+
 def collect(gate_log: Mapping[str, Any], released: Sequence[Mapping[str, Any]] = ()) -> list[dict[str, Any]]:
     """Every idea once, with its story, status and labels."""
     ideas: dict[str, dict[str, Any]] = {}
@@ -97,7 +141,8 @@ def collect(gate_log: Mapping[str, Any], released: Sequence[Mapping[str, Any]] =
             kept = _map(kept)
             story_of[_key(kept.get("insight"))] = story
             add(kept.get("insight"), story=story, status="not_checked", labels=_list(kept.get("problems")),
-                forecast=_clean(kept.get("forecast")), move=_clean(kept.get("lens")), rubric=kept.get("rubric"))
+                forecast=_clean(kept.get("forecast")), move=_clean(kept.get("lens")), rubric=kept.get("rubric"),
+                reasoning=_list(kept.get("reasoning")))
         for scored in _list(combo.get("quality_rank")):   # v13.47.2: the story's own score (incl. "different")
             scored = _map(scored)
             if _clean(scored.get("insight")) and scored.get("score10") is not None:
@@ -109,7 +154,8 @@ def collect(gate_log: Mapping[str, Any], released: Sequence[Mapping[str, Any]] =
         for draft in _list(combo.get("variant_dropped")):
             draft = _map(draft)
             add(draft.get("insight"), story=story, status="draft", labels=_list(draft.get("problems")),
-                move=_clean(draft.get("move")), rubric=draft.get("rubric"))
+                move=_clean(draft.get("move")), rubric=draft.get("rubric"), reasoning=_list(draft.get("reasoning")),
+                forecast=_clean(draft.get("forecast")))
     for attempt in _list(gate_log.get("attempts")):
         attempt = _map(attempt)
         text = _clean(attempt.get("insight"))
@@ -219,7 +265,14 @@ def build(gate_log: Mapping[str, Any], released: Sequence[Mapping[str, Any]] = (
                                           lambda i: i.get("story") or "")
     picked_keys = {_key(i["insight"]) for i in picked}
     shown = [i for i in kept if _key(i["insight"]) in picked_keys]
+    takes = {}   # v13.54: the published analyses found per story, with links
+    for combo in _list(_map(gate_log.get("exploration")).get("combinations")):
+        combo = _map(combo)
+        story = _clean((_list(combo.get("developments")) or [""])[0])[:160]
+        if story and _list(combo.get("expert_takes")) and story not in takes:
+            takes[story] = _list(combo.get("expert_takes"))
     return {"version": VERSION, "ideas": kept, "shown": shown, "floor": floor, "total": len(ideas), "limit": limit,
+            "expert_takes": takes,
             "beyond_limit": len(ideas) - len(kept),
             "ranking": {k: v for k, v in model.items() if k not in {"weights", "bias"}},
             "ranking_line": idea_ranker.agreement_line(model),
@@ -310,8 +363,17 @@ def lines(result: Mapping[str, Any]) -> list[str]:
         out.append("  " + _clean(item.get("insight")))
         if item.get("forecast"):
             out.append("  FORECAST: " + _clean(item["forecast"]))
+        if item.get("reasoning"):   # v13.54
+            out.append("  REASONING:")
+            out += ["    " + _clean(r) for r in item["reasoning"]]
         if item.get("labels"):
             out.append("  LABELS: " + "; ".join(_clean(l) for l in item["labels"][:8]))
+    for story, takes in _map(result.get("expert_takes")).items():   # v13.54
+        out.append(f"\nBEST EXPERT TAKES FOUND ON THE WEB - {story[:90]} (from search; not checked, not ranked by quality):")
+        for t in _list(takes):
+            t = _map(t)
+            out.append(f"  - {t.get('site')}: {t.get('snippet')}")
+            out.append(f"    {t.get('url')}")
     out.append("\nRate these: python tools/rate_insights.py   (each rating is used by the next run's ranking and writer)")
     return out
 
@@ -334,8 +396,10 @@ def dashboard_view(result: Mapping[str, Any]) -> dict[str, Any]:
         items.append({"rank": item.get("rank"), "status": item.get("status"), "score": score,
                       "insight": _clean(item.get("insight")), "forecast": _clean(item.get("forecast")),
                       "labels": [_clean(l) for l in item.get("labels") or [] if _clean(l)][:8],
+                      "reasoning": [_clean(r) for r in item.get("reasoning") or [] if _clean(r)],   # v13.54
                       "story": _clean(item.get("story"))[:160]})
     return {"title": f"Ideas shown by this run ({len(items)} of {total} written)",
             "notes": [str(result.get("ranking_line") or "")] + learning_lines(_map(result.get("learning")))
                      + [f"{max(0, total - len(items))} other ideas are saved for rating in data/idea_lists/latest.json."],
-            "items": items}
+            "items": items,
+            "expert_takes": {s: list(t) for s, t in _map(result.get("expert_takes")).items()}}   # v13.54

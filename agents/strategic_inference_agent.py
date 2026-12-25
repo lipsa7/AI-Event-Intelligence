@@ -5443,7 +5443,24 @@ class StrategicInferenceAgent:
             # identically, so the provider's prefix caching can reuse it (Gemini implicit caching bills cached
             # tokens at a discount; usage logs "cached_tokens"); the lens task, which differs per call, comes last
             # (long context first, task at the end, as both Google's and Anthropic's long-context guides advise).
-            prompt = (
+            if lens.get("compact"):
+                # v13.54 (services/question_writer.py): a compact lens carries its own short brief - the fact sheet,
+                # one expert question and its answer - so the evidence digest and the story's 26 evidence blocks are
+                # left out; the support clusters, allowed IDs and output schema stay, so normalisation and every
+                # check after it are unchanged
+                prompt = (
+                    _clean_block(lens.get("instruction"))
+                    + "\n\nSUPPORTABLE EVIDENCE CLUSTERS:\n"
+                    + json.dumps(support_clusters, ensure_ascii=False, separators=(",", ":"), default=str)
+                    + "\n\nAllowed evidence IDs: " + json.dumps(selected_evidence_ids, ensure_ascii=False)
+                    + "\nAllowed event IDs: " + json.dumps(_prompt_event_ids(digest, event_ids), ensure_ascii=False)
+                    + "\n\n" + schema
+                    + "\n\nReturn at most 1 candidate insight, in the structure above; return none if the facts do "
+                      "not support one. JSON only."
+                )
+            else:
+                prompt = None
+            prompt = prompt or (
                 "Story instruction (NOT evidence):\n"
                 + json.dumps(normalized_refinement, ensure_ascii=False, default=str)[:6000]
                 + "\n\nSUPPORTABLE EVIDENCE CLUSTERS:\n"

@@ -14,6 +14,9 @@ EVENT_INTELLIGENCE_RECORD=1  - every Gemini answer (gemini_llm_service.GeminiLLM
                                and the exact prompt.
 EVENT_INTELLIGENCE_REPLAY=1  - the same calls are answered from that store. A prompt not in the store raises
                                ReplayMiss (the stage fails as on an outage), so a changed prompt is visible.
+EVENT_INTELLIGENCE_REPLAY=mixed - v13.54: answered from the store when the prompt is there, otherwise asked live and
+                               recorded - so a NEW stage (the questions-first writer) runs on a recorded run's saved
+                               searches and pays only for its own calls.
 Page fetches are already stored by services/source_verify.py (data/snapshots/). Off by default.
 """
 from __future__ import annotations
@@ -32,7 +35,10 @@ class ReplayMiss(RuntimeError):
 
 
 def mode() -> str:
-    if os.getenv("EVENT_INTELLIGENCE_REPLAY", "0").strip().casefold() in {"1", "true", "yes"}:
+    value = os.getenv("EVENT_INTELLIGENCE_REPLAY", "0").strip().casefold()
+    if value == "mixed":   # v13.54
+        return "mixed"
+    if value in {"1", "true", "yes"}:
         return "replay"
     if os.getenv("EVENT_INTELLIGENCE_RECORD", "0").strip().casefold() in {"1", "true", "yes"}:
         return "record"
@@ -74,7 +80,16 @@ def wrap(kind: str, k: str, call, prompt: str = "") -> Any:
     m = mode()
     if m == "replay":
         return get(kind, k)
+    if m == "mixed":   # v13.54: the store first, live (and recorded) only for a prompt it does not have
+        try:
+            return get(kind, k)
+        except ReplayMiss:
+            pass
     answer = call()
-    if m == "record":
+    if m in {"record", "mixed"}:
         put(kind, k, answer, prompt)
     return answer
+
+
+def recorded(kind: str, k: str) -> bool:
+    return _path(kind, k).exists()

@@ -24,7 +24,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-VERSION = "v13.52"
+VERSION = "v13.54"
 
 
 def main() -> int:
@@ -42,7 +42,17 @@ def main() -> int:
                         help="v13.43: Gemini Flex tier - same models at half price, slower; falls back to Standard "
                              "per request after EVENT_INTELLIGENCE_FLEX_TIMEOUT seconds (default 60)")
     parser.add_argument("--version", default=VERSION, help=f"label saved with each candidate (default {VERSION})")
+    # v13.54: the questions-first writer (services/question_writer.py), and replaying a recorded run's searches
+    parser.add_argument("--writer", choices=("moves", "questions"), default="",
+                        help="questions: fact sheet -> expert questions -> 2 short writer calls, checks as labels")
+    parser.add_argument("--replay-mixed", action="store_true",
+                        help="answer every call the run recorded from data/replay (free) and ask only new ones live "
+                             "- run the same day as the recorded run: search prompts carry today's date")
     args = parser.parse_args()
+    if args.writer:
+        os.environ["EVENT_INTELLIGENCE_WRITER"] = args.writer
+    if args.replay_mixed:
+        os.environ["EVENT_INTELLIGENCE_REPLAY"] = "mixed"
     # v13.42.8: 70 per slot - a lawsuit slot is about 39 calls typical and up to 68 at worst now (14 of the pre-v13.33
     # slot + tools/fresh_run.per_story_new_calls: filings, probes, consensus retry, forecast cards); 40 could stop
     # the second story part-way
@@ -59,7 +69,8 @@ def main() -> int:
     os.environ.setdefault("EVENT_INTELLIGENCE_VARIANT_VIEW", "1")
     # v13.49 (REQUIREMENTS.md R18): every model and search answer recorded (services/replay_cache.py), so the run can
     # be replayed later with no API call - the 14 Dec try_variants run was not, so only its winners could be replayed
-    os.environ.setdefault("EVENT_INTELLIGENCE_RECORD", "1")
+    if os.getenv("EVENT_INTELLIGENCE_REPLAY", "").strip().casefold() != "mixed":   # v13.54: mixed records itself
+        os.environ.setdefault("EVENT_INTELLIGENCE_RECORD", "1")
     try:   # v13.37.3 (review of fff55cb): without pypdf no filing is read, so legal stories cannot release
         import pypdf  # noqa: F401
     except ImportError:
@@ -243,6 +254,14 @@ def main() -> int:
             ideas = idea_list.build(log)
             idea_list.save(ideas, checkpoint.get("run_id", "") + "-try-variants")
             print("\n" + "\n".join(idea_list.lines(ideas)))
+        for combo in (log.get("exploration") or {}).get("combinations") or []:   # v13.54
+            qw = combo.get("question_writer") or {}
+            if qw:
+                print(f"QUESTIONS-FIRST WRITER - {(combo.get('developments') or [''])[0][:80]}: {qw.get('facts', 0)} facts "
+                      f"({qw.get('facts_with_quote', 0)} with a checked quote), {qw.get('answerable', 0)} of "
+                      f"{qw.get('questions', 0)} questions answerable, picked: "
+                      + (", ".join(f"{p['name']} (closest published {p['closest']})" for p in qw.get("picked") or [])
+                         or "none - " + str(qw.get("failed") or "fell back to the analytic moves")))
     except Exception as error:
         print(f"(idea list not built: {type(error).__name__})")
     from services import stage_contracts   # v13.37: a run with too many degraded stories is not comparable

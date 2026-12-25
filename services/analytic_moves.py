@@ -48,6 +48,18 @@ MOVES: dict[str, dict[str, str]] = {
                        "or settle). The thesis names the court that rules first and the consequence for the others; "
                        "cite the RELATED CASE records (EVID-CASES-...) in the mechanism chain; the forecast asks "
                        "whether that court rules on the remedy by a date in the allowed window."},
+    # v13.53 (run of 25 Dec: the enforcer's record reached the writer and no draft used it): one candidate per legal
+    # story starts from it - the outside view (Kahneman & Lovallo 1993; Green & Armstrong 2007: start from the
+    # reference class, then adjust)
+    "enforcer_base_rate": {
+        "source": "outside view - Kahneman & Lovallo 1993; Green & Armstrong 2007; Tetlock, Superforecasting",
+        "instruction": "Start from ENFORCER'S TRACK RECORD: say how this enforcer's resolved cases against large "
+                       "companies ended, using the COUNTED BY CODE line (how many settled, how long litigated cases "
+                       "took, how many ended with product or design terms or an approval before launch), and cite an "
+                       "ENFORCER record id (EVID-ENFORCER-...) in the mechanism chain. Then argue in one step why THIS "
+                       "case will follow that pattern or break it, from a fact in this story's own records. Attribute "
+                       "the record's figures as reported. The forecast's probability starts from the record's rate "
+                       "and moves only by what that one fact justifies."},
     "mechanism_explainer": {
         "source": "Money Stuff (Levine), Lawfare",
         "instruction": "Name the specific statute, rule section or legal test that decides the outcome, quote its "
@@ -314,6 +326,9 @@ def signals(view: Mapping[str, Any], records: Sequence[Mapping[str, Any]]) -> di
         # v13.44: the strongest signal when two or more courts were asked for the same remedy
         "first_ruling": 4.5 if sum(1 for r in view.get("remedy_rows") or [] if isinstance(r, Mapping)
                                    and r.get("same_remedy")) >= 2 else 0.0,
+        # v13.53: the strongest signal of all when the enforcer's record has resolved cases - always one candidate
+        "enforcer_base_rate": 5.0 if any(isinstance(r, Mapping) and r.get("outcome") and "pending" not in r["outcome"]
+                                         for r in view.get("enforcer_rows") or []) else 0.0,
     }
     if view.get("actors"):
         out["constraints"] += 0.5
@@ -351,7 +366,8 @@ def select(view: Mapping[str, Any], records: Sequence[Mapping[str, Any]], limit:
     # the place of the weakest built-in move that is not the anchor, so the number of calls does not change.
     learned = [m for m in ranked if m.startswith("learned:") and m not in chosen]
     for move in learned:
-        replaceable = [m for m in reversed(chosen) if not m.startswith("learned:") and m not in anchors[:1]]
+        replaceable = [m for m in reversed(chosen) if not m.startswith("learned:") and m not in anchors[:1]
+                       and m != "enforcer_base_rate"]   # v13.53: the base-rate candidate keeps its slot
         if len(chosen) < limit:
             chosen.append(move)
         elif replaceable:

@@ -521,6 +521,7 @@ SHARED_BLOCKS_MARK = "=== STORY EVIDENCE (the same for every move of this story)
 # v13.44: which evidence blocks each move starts from (its focus pack); a move not listed starts from the filings
 FOCUS = {
     "first_ruling": ("SAME REMEDY ASKED ELSEWHERE", "PROCEDURE AND DOCTRINE", "STORY SO FAR"),
+    "enforcer_base_rate": ("ENFORCER'S TRACK RECORD", "PAST CASES", "SAME REMEDY ASKED ELSEWHERE"),   # v13.53
     "structured_analogy": ("PAST CASES", "PRIOR CASES", "BASE RATES", "SAME REMEDY ASKED ELSEWHERE"),
     "parallel_divergence": ("PARALLEL CASES", "SAME REMEDY ASKED ELSEWHERE"),
     "mechanism_explainer": ("STATUTE", "STANDING OF THE LAW AND RULINGS", "FROM THE FILINGS"),
@@ -625,13 +626,11 @@ def move_instruction(view: Mapping[str, Any], move: str, fact_ids: Sequence[str]
     blocks = [examples,
               ("WHAT INFORMED READERS ALREADY BELIEVE (do not restate it):\n" + listed) if listed else "",
               obvious_block(view),                                  # v13.49: what any model writes from the news
-              analytic_moves.cases_block((view or {}).get("cases") or [], _as_of_day()),
               analytic_moves.earlier_block((view or {}).get("earlier_theses") or []),
               reader_block(),                                       # v13.34: one reader, one decision
               _clean_block((view or {}).get("filings_block")),     # v13.33: the court documents themselves
               _clean_block((view or {}).get("primary_block")),     # v13.39: each story type's primary document
               _clean_block((view or {}).get("precedent_block")),   # v13.39: prior cases of the same type
-              _clean_block((view or {}).get("base_rate_block")),   # v13.42: base rates and durations
               _clean_block((view or {}).get("source_caveat_block")),   # v13.39.1: interested or second-hand sources
               _clean_block((view or {}).get("gaps_block")),        # v13.41: consensus vs record, by probe
               _clean_block((view or {}).get("findings_block")),    # v13.34: one reasoning step per clause
@@ -639,12 +638,17 @@ def move_instruction(view: Mapping[str, Any], move: str, fact_ids: Sequence[str]
               _clean_block((view or {}).get("statute_block")),     # v13.34: what the statutes say
               _clean_block((view or {}).get("parallel_block")),    # v13.34: parallel cases side by side
               _clean_block((view or {}).get("actor_block")),       # v13.34: who is acting and why
-              _clean_block((view or {}).get("remedy_block")),       # v13.44: same remedy asked elsewhere
-              _clean_block((view or {}).get("enforcer_block")),     # v13.50: how this enforcer's cases ended
               _clean_block((view or {}).get("authority_block")),    # v13.44: standing of the law and rulings
               _clean_block((view or {}).get("unverified_block")),  # v13.37.3: unopened pages, context only
               _clean_block((view or {}).get("timeline_block")),   # v13.32.2: story so far
-              _clean_block((view or {}).get("fact_table_block"))]
+              _clean_block((view or {}).get("fact_table_block")),
+              # v13.53 (run of 25 Dec: no draft used the enforcer's record, placed 21st of 26 blocks): the base-rate
+              # material goes LAST, next to the task - models use what is at the start or end of a long prompt and
+              # miss the middle (Liu et al., "Lost in the Middle", TACL 2024)
+              analytic_moves.cases_block((view or {}).get("cases") or [], _as_of_day()),
+              _clean_block((view or {}).get("base_rate_block")),   # v13.42: base rates and durations
+              _clean_block((view or {}).get("remedy_block")),       # v13.44: same remedy asked elsewhere
+              _clean_block((view or {}).get("enforcer_block"))]     # v13.50: how this enforcer's cases ended
     return (head + "\n\n" + SHARED_BLOCKS_MARK + "\n" + "\n\n".join(b for b in blocks if b)
             + "\n\nGOAL: one insight a demanding editor of a paid analysis publication would run - something these "
               "records support but no source states." + facts

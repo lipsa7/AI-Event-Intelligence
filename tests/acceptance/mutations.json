@@ -189,8 +189,8 @@
    "id": "R21",
    "what": "stop giving the writer the enforcer's record",
    "file": "services/variant_view.py",
-   "find": "              _clean_block((view or {}).get(\"enforcer_block\")),     # v13.50: how this enforcer's cases ended\n",
-   "replace": "",
+   "find": "              _clean_block((view or {}).get(\"enforcer_block\"))]     # v13.50: how this enforcer's cases ended",
+   "replace": "              ]",
    "test": "tests/acceptance/test_r21_r22_base_rates.py"
   },
   {
@@ -472,6 +472,102 @@
    "find": "filed(?!\\s+by\\b)\" + _SIDE_BRIEF + r\"|is suing",
    "replace": "filed(?!\\s+by\\b)|is suing",
    "test": "tests/acceptance/test_r25_review_fixes.py"
+  },
+  {
+   "id": "R27",
+   "what": "count a same-day settlement as a 0-day outcome",
+   "file": "services/enforcer_record.py",
+   "find": "isinstance(r.get(\"days\"), int) and r[\"days\"] > 0]",
+   "replace": "isinstance(r.get(\"days\"), int) and r[\"days\"] >= 0]",
+   "test": "tests/acceptance/test_r27_base_rate_used.py"
+  },
+  {
+   "id": "R27",
+   "what": "drop the unchecked warning",
+   "file": "services/enforcer_record.py",
+   "find": "UNCHECKED: these rows",
+   "replace": "these rows",
+   "test": "tests/acceptance/test_r27_base_rate_used.py"
+  },
+  {
+   "id": "R27",
+   "what": "no candidate starts from the record",
+   "file": "services/analytic_moves.py",
+   "find": "        \"enforcer_base_rate\": 5.0 if any(",
+   "replace": "        \"enforcer_base_rate\": 0.0 if any(",
+   "test": "tests/acceptance/test_r27_base_rate_used.py"
+  },
+  {
+   "id": "R27",
+   "what": "put the enforcer record back in the middle",
+   "file": "services/variant_view.py",
+   "find": "              _clean_block((view or {}).get(\"enforcer_block\"))]     # v13.50: how this enforcer's cases ended",
+   "replace": "              ]",
+   "test": "tests/acceptance/test_r27_base_rate_used.py"
+  },
+  {
+   "id": "R28",
+   "what": "print no reasoning",
+   "file": "services/idea_list.py",
+   "find": "        if item.get(\"reasoning\"):   # v13.54",
+   "replace": "        if False:",
+   "test": "tests/acceptance/test_r28_r29_questions_writer.py"
+  },
+  {
+   "id": "R28",
+   "what": "show no expert takes",
+   "file": "services/idea_list.py",
+   "find": "    for story, takes in _map(result.get(\"expert_takes\")).items():   # v13.54",
+   "replace": "    for story, takes in {}.items():",
+   "test": "tests/acceptance/test_r28_r29_questions_writer.py"
+  },
+  {
+   "id": "R29",
+   "what": "let answers citing one fact compete",
+   "file": "services/question_writer.py",
+   "find": "len(a.get(\"facts\") or []) >= MIN_FACTS_CITED",
+   "replace": "len(a.get(\"facts\") or []) >= 0",
+   "test": "tests/acceptance/test_r28_r29_questions_writer.py"
+  },
+  {
+   "id": "R29",
+   "what": "keep facts with invented IDs",
+   "file": "services/question_writer.py",
+   "find": "        if not fact or (rid not in text_by_id and rid not in case_ids):",
+   "replace": "        if not fact:",
+   "test": "tests/acceptance/test_r28_r29_questions_writer.py"
+  },
+  {
+   "id": "R29",
+   "what": "pick the closest answers, not the furthest",
+   "file": "services/question_writer.py",
+   "find": "    usable.sort(key=lambda a: a[\"closeness\"][\"max\"])",
+   "replace": "    usable.sort(key=lambda a: -a[\"closeness\"][\"max\"])",
+   "test": "tests/acceptance/test_r28_r29_questions_writer.py"
+  },
+  {
+   "id": "R29",
+   "what": "send the full digest to the compact lens",
+   "file": "agents/strategic_inference_agent.py",
+   "find": "            if lens.get(\"compact\"):\n",
+   "replace": "            if False:\n",
+   "test": "tests/acceptance/test_r28_r29_questions_writer.py"
+  },
+  {
+   "id": "R29",
+   "what": "mixed replay asks everything live",
+   "file": "services/replay_cache.py",
+   "find": "    if m == \"mixed\":   # v13.54: the store first, live (and recorded) only for a prompt it does not have\n        try:\n            return get(kind, k)",
+   "replace": "    if m == \"mixed\":   # v13.54: the store first, live (and recorded) only for a prompt it does not have\n        try:\n            raise ReplayMiss(\"x\")",
+   "test": "tests/acceptance/test_r28_r29_questions_writer.py"
+  },
+  {
+   "id": "R29",
+   "what": "repairs still run in the questions mode",
+   "file": "services/research_orchestrator_service.py",
+   "find": "        if question_writer.on():   # v13.54: in the questions-first writer the checks are labels, never rewrites\n            return None",
+   "replace": "        if False:\n            return None",
+   "test": "tests/acceptance/test_r28_r29_questions_writer.py"
   }
  ]
 }

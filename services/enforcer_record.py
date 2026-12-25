@@ -186,14 +186,17 @@ def summary(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     product or design terms, how many put an approval before launch."""
     done = [r for r in rows if r.get("outcome") and "pending" not in r["outcome"]]
     settled = [r for r in rows if "settle" in (r.get("outcome") or "")]
-    days = [r["days"] for r in done if isinstance(r.get("days"), int) and r["days"] >= 0]
+    # v13.53 (run of 25 Dec: Bonta "median 0 days"): a case filed and settled the same day was filed together with
+    # its settlement - no litigation happened - so it is counted apart and kept out of the time to an outcome
+    same_day = [r for r in done if r.get("days") == 0]
+    days = [r["days"] for r in done if isinstance(r.get("days"), int) and r["days"] > 0]
     def has(r, words):
         # v13.51.2 (bug found by the review session): whole words only - "age" matched "payment management" and
         # "usage data", so cases with no product terms were counted as product limits
         t = (r.get("terms") or "").casefold()
         return t not in {"", "none", "not reported"} and any(
             re.search(r"(?<![a-z])" + re.escape(w) + r"(?![a-z])", t) for w in words)
-    return {"cases": len(rows), "resolved": len(done), "settled": len(settled),
+    return {"cases": len(rows), "resolved": len(done), "settled": len(settled), "filed_with_settlement": len(same_day),
             "pending": len(rows) - len(done), "median_days_to_outcome": int(median(days)) if days else None,
             "with_product_terms": sum(1 for r in done if has(r, (
                 "limit", "limits", "limited", "change", "changes", "design", "default", "defaults", "block",
@@ -210,10 +213,13 @@ def block(who: str, rows: Sequence[Mapping[str, Any]]) -> str:
         return ""
     s = summary(rows)
     head = (f"ENFORCER'S TRACK RECORD - how {who}'s recent cases against large companies ended (reported; the base "
-            f"rate for this case - start from it and argue any deviation):")
+            f"rate for this case - start from it and argue any deviation). UNCHECKED: these rows were read from "
+            f"search results, not from the court records - attribute every figure (\"reported\"), never state one as "
+            f"fact, and leave out any figure that looks implausible:")
     lines = [f"- {r['defendant']} ({r['law'][:80]}), filed {r['filed'] or '?'}: {r['outcome'] or '?'}"
              + (f" on {r['outcome_date']}" if r.get("outcome_date") and r["outcome_date"] != "pending" else "")
-             + (f", after {r['days']} days" if isinstance(r.get("days"), int) else "")
+             + (" (filed together with its settlement - no litigation)" if r.get("days") == 0
+                else f", after {r['days']} days" if isinstance(r.get("days"), int) else "")
              + (f"; money: {r['money'][:80]}" if r.get("money") and r["money"].casefold() != "none" else "")
              + (f"; terms: {r['terms'][:160]}" if r.get("terms") and r["terms"].casefold() != "none" else "")
              for r in rows]
@@ -222,7 +228,10 @@ def block(who: str, rows: Sequence[Mapping[str, Any]]) -> str:
     small = (f"SMALL SAMPLE ({s['resolved']} resolved) - a weak base rate, say so if you use it. "
              if s["resolved"] < 5 else "")
     counted = (small + f"COUNTED BY CODE: {s['settled']} of {s['resolved']} resolved cases settled; {s['pending']} pending"
-               + (f"; median {s['median_days_to_outcome']} days from filing to outcome" if s["median_days_to_outcome"] else "")
+               + (f"; {s['filed_with_settlement']} filed together with a settlement (no litigation)"
+                  if s["filed_with_settlement"] else "")
+               + (f"; median {s['median_days_to_outcome']} days from filing to outcome in litigated cases"
+                  if s["median_days_to_outcome"] else "")
                + f"; {s['with_product_terms']} resolved with product or design terms; "
                f"{s['with_launch_approval']} with an approval before launch.")
     return "\n".join([head] + lines + [counted])

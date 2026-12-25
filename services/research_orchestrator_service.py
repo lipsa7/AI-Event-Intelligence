@@ -614,6 +614,14 @@ def _json_safe(value: Any) -> Any:
     return str(value)
 
 
+def _forecast_q(item: Any) -> str:
+    """v13.54: a draft's forecast question, for the idea list."""
+    item = item if isinstance(item, Mapping) else {}
+    contract = item.get("forecast_contract") or (item.get("metadata") or {}).get("forecast_contract") \
+        if isinstance(item.get("metadata") or {}, Mapping) else item.get("forecast_contract")
+    return " ".join(str((contract or {}).get("question") or "").split())[:300] if isinstance(contract, Mapping) else ""
+
+
 def _as_mapping(
     value: Any,
 ) -> dict[str, Any]:
@@ -18613,12 +18621,24 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
             "consensus": view.get("consensus", "")[:240], "error": view.get("error", "")}, ensure_ascii=False))
         return view
 
-    def _generation_lenses(self, view: Mapping[str, Any]) -> list[dict[str, str]]:
+    def _generation_lenses(self, view: Mapping[str, Any], records: Sequence[Any] = ()) -> list[dict[str, str]]:
         """v13.26: [{"name", "instruction"}] for one short generation call per lens, or [] to use the old
         single prompt (EVENT_INTELLIGENCE_LENS_GENERATION=0, or the variant stages switched off)."""
         if os.getenv("EVENT_INTELLIGENCE_LENS_GENERATION", "1").strip() in {"0", "false", "no"} \
                 or not self._variant_on():
             return []
+        from services import question_writer
+        if question_writer.on():
+            # v13.54 (EVENT_INTELLIGENCE_WRITER=questions): fact sheet -> expert questions -> the 2 answers furthest
+            # from the published takes -> one short writer call each (services/question_writer.py). Falls back to
+            # the analytic moves when it finds too little to write from.
+            found, receipt = question_writer.lenses(view or {}, list(records or []) or list((view or {}).get("_records") or []),
+                                                    self._ask_briefing_model)
+            if isinstance(view, dict):
+                view["question_writer"] = receipt
+            logger.info("question_writer=%s", json.dumps(receipt, ensure_ascii=False, default=str))
+            if found:
+                return found
         from services import variant_view
         fact_ids = (view or {}).get("fact_ids") or []
         if os.getenv("EVENT_INTELLIGENCE_ANALYTIC_MOVES", "1").strip() not in {"0", "false", "no"}:
@@ -18683,7 +18703,9 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
     def _variant_repair(self, item: dict[str, Any], problems: list[str], lines: Sequence[str],
                         overlap: str = "") -> dict[str, Any] | None:
         """v13.25c: one targeted rewrite by the generator (Gemini) with exactly what the candidate misses."""
-        from services import variant_view
+        from services import question_writer, variant_view
+        if question_writer.on():   # v13.54: in the questions-first writer the checks are labels, never rewrites
+            return None
         try:
             answer = self._ask_briefing_model(variant_view.repair_prompt(item, problems, lines, overlap=overlap))
         except Exception as error:
@@ -18702,7 +18724,9 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
     def _shorten_thesis(self, item: Mapping[str, Any]) -> dict[str, Any] | None:
         """v13.31: one short call on the thesis sentence alone (length limits fail in prompts and in
         self-counting rewrites - Yuan et al.; LIFEBench); code then counts the words."""
-        from services import variant_view
+        from services import question_writer, variant_view
+        if question_writer.on():   # v13.54: no rewrite calls in the questions-first writer
+            return None
         sentence = variant_view.thesis_of(_clean(item.get("insight") or item.get("text")))
         if not sentence:
             return None
@@ -18756,6 +18780,9 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
         if not self._variant_on() or not found:
             return found
         from services import outside_judge, variant_view
+        from services import question_writer as _qw
+        # v13.54 (questions-first writer): the checks are labels - _variant_repair and _shorten_thesis make no call
+        entry["repairs"] = "off: questions-first writer" if _qw.on() else "on"
         outside = outside_judge.available()
         judge = outside_judge.ask if outside else None
         judged_by = ("outside:" + outside_judge.model()) if outside else "not_judged:no_outside_model"
@@ -19053,10 +19080,12 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
             downgraded.append(best)
             entry["variant_passed_on_with_problems"] = 1
         # v13.25: full text kept so the report shows every held-back variant as a DRAFT with what it needs.
+        from services import idea_list as _il   # v13.54: each draft's reasoning and forecast, shown with it
         entry["variant_dropped"] = [{"insight": _clean(i.get("insight") or i.get("text"))[:900],
                                      "problems": _as_mapping(i.get("metadata")).get("variant_structure"),
                                      "move": (i.get("analytical_lenses") or [""])[0],
-                                     "rubric": _as_mapping(i.get("metadata")).get("rubric")}
+                                     "rubric": _as_mapping(i.get("metadata")).get("rubric"),
+                                     "reasoning": _il.reasoning(i), "forecast": _forecast_q(i)}
                                     for i in dropped]
         entry["variant_repaired"] = sum(1 for i in kept + downgraded + dropped
                                         if _as_mapping(i.get("metadata")).get("variant_repaired"))
@@ -19140,12 +19169,14 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                                                       or [] if c != "ok"] + ["below_show_floor"],
                                          "move": (i.get("analytical_lenses") or [""])[0],
                                          "score10": _as_mapping(i.get("metadata"))["quality_rank"]["score10"],
-                                         "rubric": _as_mapping(i.get("metadata")).get("rubric")} for i in dropped]
+                                         "rubric": _as_mapping(i.get("metadata")).get("rubric"),
+                                         "reasoning": _il.reasoning(i), "forecast": _forecast_q(i)} for i in dropped]
         # v13.27.2: candidates beyond the slot's top VARIANT_KEEP are drafts too, not discarded unseen.
         entry["variant_dropped"] += [{"insight": _clean(i.get("insight") or i.get("text"))[:900],
                                       "problems": ["ranked_below_slot_top"],
                                       "move": (i.get("analytical_lenses") or [""])[0],
-                                      "rubric": _as_mapping(i.get("metadata")).get("rubric")}
+                                      "rubric": _as_mapping(i.get("metadata")).get("rubric"),
+                                      "reasoning": _il.reasoning(i), "forecast": _forecast_q(i)}
                                      for i in ranked[self.VARIANT_KEEP:]]
         entry["variant_kept"] = len(ranked[: self.VARIANT_KEEP])
         # v13.33: a variant view card for each kept candidate (drafts too): the forecast asked of every available
@@ -19227,8 +19258,9 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
         original stays, so nothing good is lost. Unlike "evolve the winner" (off since v13.49), the trigger and the
         test are outside signals (Huang et al., ICLR 2024: self-correction helps only with external feedback).
         One writer call (+ up to two thesis-shortening calls) and one outside-judge call per story. Never raises."""
-        from services import checklist_judge, quality_rank
-        if os.getenv("EVENT_INTELLIGENCE_UPGRADE", "1").strip().casefold() in {"0", "false", "no"}:
+        from services import checklist_judge, quality_rank, question_writer
+        if os.getenv("EVENT_INTELLIGENCE_UPGRADE", "1").strip().casefold() in {"0", "false", "no"} \
+                or question_writer.on():   # v13.54: no rewrites in the questions-first writer
             return
         try:
             fresh = [i for i in pool if not _as_mapping(i.get("metadata")).get("from_earlier_run")
@@ -19525,7 +19557,8 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                     self._semantic_earlier = list(earlier_insights.load(topic))[:400]
                 except Exception:
                     self._semantic_earlier = []
-            lenses = self._generation_lenses(view)
+            lenses = self._generation_lenses(view, sub_evidence)
+            entry["question_writer"] = _as_mapping(view.get("question_writer"))   # v13.54
             try:
                 result = self.strategic_inference_agent.analyze(
                     research_question=topic, current_events=sub_events, evidence=sub_evidence,
@@ -19556,6 +19589,7 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                     if len(found) >= max(self.VARIANT_MAX_CANDIDATES, len(lenses)):   # v13.26: one per lens
                         break
                 found = self._variant_select(found, view, entry, sub_evidence)
+                from services import idea_list   # v13.54
                 # v13.29: the kept candidates go into the log too (on 22 Nov they were only on the terminal).
                 entry["kept"] = [{"insight": _clean(i.get("insight") or i.get("text"))[:900],
                                   "forecast": _clean(_as_mapping(i.get("forecast_contract") or _as_mapping(
@@ -19574,8 +19608,10 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
                                                   "checks_not_run") or []],
                                   # v13.32: the full write-up and how much of it survived verification
                                   "analysis": _clean(i.get("analysis"))[:2400],
-                                  "expansion": _as_mapping(i.get("metadata")).get("expansion")}
+                                  "expansion": _as_mapping(i.get("metadata")).get("expansion"),
+                                  "reasoning": idea_list.reasoning(i)}   # v13.54: shown with the idea
                                  for i in found]
+                entry["expert_takes"] = idea_list.expert_takes(view)   # v13.54: the published analyses, with links
                 entry["computed_facts"] = len(view.get("computed_facts") or [])
                 entry["library_outside_view"] = _clean(_as_mapping(view.get("library_outside_view")).get("text"))
                 entry["consensus_sources"] = len(view.get("analysis") or [])

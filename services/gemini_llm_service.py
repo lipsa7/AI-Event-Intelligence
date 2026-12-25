@@ -1291,6 +1291,8 @@ class GeminiLLMService:
         _replay_key = _replay.key("gemini", chosen_model, system_prompt, user_text, wants_json)
         if _replay.mode() == "replay":
             return _replay.get("gemini", _replay_key)
+        if _replay.mode() == "mixed" and _replay.recorded("gemini", _replay_key):   # v13.54: saved answer, no call
+            return _replay.get("gemini", _replay_key)
         note_request(_replay_key)   # v13.43: counts identical paid requests in a run (see duplicate_requests)
 
         config_kwargs: Dict[
@@ -1855,7 +1857,7 @@ class GeminiLLMService:
         )
         record_usage(chosen_model, self.last_request_metadata.get("usage"),
                      flex=self.last_request_metadata.get("service_tier") == "flex")
-        if _replay.mode() == "record":
+        if _replay.mode() in {"record", "mixed"}:
             _replay.put("gemini", _replay_key, content, user_text)
 
         return content
