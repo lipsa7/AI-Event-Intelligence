@@ -260,7 +260,9 @@ def lookup(text: str, answer: Callable[[str], Mapping[str, Any]] | None, as_of: 
     from services import legal_context
     receipt["looked_up"] = 1
     try:
-        found = parse(legal_context._grounded_lines(answer(prompt(who, as_of)), "RESULT"))
+        reply = answer(prompt(who, as_of))
+        receipt["searched"] = bool((reply or {}).get("links"))   # v13.52: visible when the search never ran
+        found = parse(legal_context._grounded_lines(reply, "RESULT"))
     except Exception as error:
         receipt["failed"] = type(error).__name__
         found = []

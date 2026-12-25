@@ -24,7 +24,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-VERSION = "v13.47.2"
+VERSION = "v13.52"
 
 
 def main() -> int:
@@ -55,7 +55,7 @@ def main() -> int:
     os.environ.setdefault("EVENT_INTELLIGENCE_JINA_MAX", str(max(15, 3 * max(1, args.slots))))
     from tools.fresh_run import grounded_per_story   # v13.42.13: every call a story makes on that helper
     os.environ.setdefault("EVENT_INTELLIGENCE_CONSENSUS_SEARCHES",
-                          str(min(500, max(60, grounded_per_story() * max(1, args.slots) + 10))))
+                          str(min(1500, max(60, grounded_per_story() * max(1, args.slots) + 10))))   # v13.52: cap 500 -> 1500
     os.environ.setdefault("EVENT_INTELLIGENCE_VARIANT_VIEW", "1")
     # v13.49 (REQUIREMENTS.md R18): every model and search answer recorded (services/replay_cache.py), so the run can
     # be replayed later with no API call - the 14 Dec try_variants run was not, so only its winners could be replayed
@@ -276,6 +276,12 @@ def main() -> int:
         cached = {k.split(":", 1)[1]: v for k, v in _oj.stats().items() if k.startswith("cached_tokens:")}
         if cached:
             print("Groq cached prompt tokens:", cached)
+    except Exception:
+        pass
+    try:   # v13.52 (R26): how many search questions really searched - on 25 Dec most did not, unnoticed
+        from services import grounded_search as _gs
+        if _gs.search_check_line():
+            print(_gs.search_check_line())
     except Exception:
         pass
     print(f"\nGemini API attempts used by this test: {used} of at most {args.max_calls}")

@@ -199,6 +199,11 @@ def build(orch: Any, labels: Sequence[str], rows: Sequence[Any], analysis: Seque
                 extra_records += enforcer_record.records(who, enforcer_rows)
             view["enforcer_receipt"] = receipt
             logger.info("enforcer_record=%s", json.dumps(receipt, ensure_ascii=False, default=str))
+        try:   # v13.52 (R26): how many search questions so far came back with sources
+            from services import grounded_search as _gs
+            logger.info("search_check=%s", json.dumps(_gs.ANSWER_STATS))
+        except Exception:
+            pass
         if authority_status.on() and variant_view.is_legal_story(view):
             auths = [a for a in authority_status.mentioned(own_text)
                      if not cutoff or _clean(a.get("as_of"))[:10] <= cutoff]

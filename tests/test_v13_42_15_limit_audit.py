@@ -13,9 +13,9 @@ def test_consensus_default_covers_every_explored_story(monkeypatch):
     assert per >= 18
     assert S.default_consensus_searches() == 5 * per + 10   # was a fixed 60: stories 4 and 5 had no search
     monkeypatch.setenv("EVENT_INTELLIGENCE_INSIGHT_EXPLORATION", "1")
-    assert S.default_consensus_searches() == 60             # never below the old figure
+    assert S.default_consensus_searches() == max(60, per + 10)   # never below the old figure (v13.52: one story needs more)
     monkeypatch.setenv("EVENT_INTELLIGENCE_INSIGHT_EXPLORATION", "15")
-    assert S.default_consensus_searches() == min(500, 15 * per + 10)
+    assert S.default_consensus_searches() == min(S.SEARCH_BUDGET_CAP, 15 * per + 10)
 
 
 def test_fresh_run_uses_the_same_count():

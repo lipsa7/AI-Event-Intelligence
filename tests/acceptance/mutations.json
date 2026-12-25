@@ -37,7 +37,7 @@
    "id": "R3",
    "what": "go back to a fixed search budget",
    "file": "services/research_orchestrator_service.py",
-   "find": "        return min(500, max(60, stories * cls.grounded_per_story() + 10))",
+   "find": "        return min(cls.SEARCH_BUDGET_CAP, max(60, stories * cls.grounded_per_story() + 10))",
    "replace": "        return 60",
    "test": "tests/acceptance/test_r3_r4_limits_and_cost.py"
   },
@@ -392,6 +392,46 @@
    "find": "sues|sued(?!\\s+(?:by|over\\s+its)\\b)|filed",
    "replace": "sues|sued|files|filed",
    "test": "tests/acceptance/test_r25_review_fixes.py"
+  },
+  {
+   "id": "R26",
+   "what": "never retry an answer that did not search",
+   "file": "services/grounded_search.py",
+   "find": "        if not self.chunks(response) and search_retry_on():",
+   "replace": "        if False:",
+   "test": "tests/acceptance/test_r26_search_ran.py"
+  },
+  {
+   "id": "R26",
+   "what": "no plain-search last step",
+   "file": "services/grounded_search.py",
+   "find": "                fallback = self._plain_search_answer(prompt, timeout)",
+   "replace": "                fallback = None",
+   "test": "tests/acceptance/test_r26_search_ran.py"
+  },
+  {
+   "id": "R26",
+   "what": "record answers with no sources for replay",
+   "file": "services/grounded_search.py",
+   "find": "                if out.get(\"links\") or out.get(\"supported\"):",
+   "replace": "                if True:",
+   "test": "tests/acceptance/test_r26_search_ran.py"
+  },
+  {
+   "id": "R26",
+   "what": "leave the retries out of the search budget",
+   "file": "services/research_orchestrator_service.py",
+   "find": "        lawsuit += cls.answer_retries_per_story()\n",
+   "replace": "",
+   "test": "tests/acceptance/test_r26_search_ran.py"
+  },
+  {
+   "id": "R26",
+   "what": "print nothing about searches",
+   "file": "try_variants.py",
+   "find": "            print(_gs.search_check_line())",
+   "replace": "            pass",
+   "test": "tests/acceptance/test_r26_search_ran.py"
   }
  ]
 }

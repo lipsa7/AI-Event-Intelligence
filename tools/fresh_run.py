@@ -113,6 +113,10 @@ def per_story_new_calls() -> dict[str, tuple[int, int]]:
         + _authority_status.MAX_LOOKUPS + _enforcer_record.MAX_LOOKUPS   # v13.51 bug check: the enforcer rows too
     always_typical += 2
     always_worst += second_pass_worst
+    # v13.52 (R26): an answer that came back without sources is asked again (up to 3 more calls) - on 25 Dec 9 of 11
+    # did, so typically one retry for most answers; at worst all three steps for every answer
+    always_typical += _S.answers_per_story() if _S.answer_retries_per_story() else 0
+    always_worst += _S.answer_retries_per_story()
     return {kind: (extra[0] + 2 + lenses * repairs_typical + min(2, probes) + always_typical,
                    extra[1] + clause_findings.MAX_CLAUSES + lenses * repairs_worst + probes + always_worst)
             for kind, extra in rows.items()}
@@ -266,7 +270,7 @@ def run(topic: str, max_calls: int, blind: bool, as_of: str, stories: int = 0, f
     stories = int(os.environ.get("EVENT_INTELLIGENCE_INSIGHT_EXPLORATION") or CAPS["EVENT_INTELLIGENCE_INSIGHT_EXPLORATION"])
     os.environ.setdefault("EVENT_INTELLIGENCE_WAYBACK_MAX", str(4 * stories))   # v13.42.13: per story
     os.environ.setdefault("EVENT_INTELLIGENCE_JINA_MAX", str(3 * stories))
-    os.environ.setdefault("EVENT_INTELLIGENCE_CONSENSUS_SEARCHES", str(min(500, stories * grounded_per_story() + 10)))
+    os.environ.setdefault("EVENT_INTELLIGENCE_CONSENSUS_SEARCHES", str(min(1500, stories * grounded_per_story() + 10)))   # v13.52: cap 500 -> 1500
     own = own_limits(past_runs())
     for stage, env in OWN_STAGES.items():
         os.environ.setdefault(env, str(own[stage]))

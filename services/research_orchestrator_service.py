@@ -18319,8 +18319,31 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
         lawsuit += remedy_tracker.MAX_STATUS_LOOKUPS + authority_status.MAX_LOOKUPS
         from services import enforcer_record   # v13.50: the enforcer's track record, one call a legal story
         lawsuit += enforcer_record.MAX_LOOKUPS
+        # v13.52 (R26): an answer that comes back without searching is asked once more - every free-form answer
+        # (timeline, filing search, legal background, status lookups, enforcer record) may cost two calls
+        lawsuit += cls.answer_retries_per_story()
         # v13.46: each consensus angle is searched consensus_repeats() times
         return len(cls.CONSENSUS_ANGLES) * cls.consensus_repeats() + timeline + max(lawsuit, 1)
+
+    @classmethod
+    def answer_retries_per_story(cls) -> int:
+        """v13.52 (R26): the most extra calls one story's free-form grounded answers can make when they come back
+        without sources - grounded_search.RETRY_CALLS each (search-first retry, stronger model, plain search)."""
+        from services import grounded_search
+        if not grounded_search.search_retry_on():
+            return 0
+        return grounded_search.RETRY_CALLS * cls.answers_per_story()
+
+    @staticmethod
+    def answers_per_story() -> int:
+        """v13.52: free-form grounded answers one legal story asks - timeline (2), filing search, parallel cases,
+        statutes, actors, same-remedy status lookups, law-status lookups, the enforcer's record."""
+        from services import authority_status, enforcer_record, legal_context, remedy_tracker
+        timeline = 2 if os.getenv("EVENT_INTELLIGENCE_STORY_TIMELINE", "1").strip() not in {"0", "false", "no"} else 0
+        return (timeline + 1 + 1 + legal_context.MAX_STATUTES + 1 + remedy_tracker.MAX_STATUS_LOOKUPS
+                + authority_status.MAX_LOOKUPS + enforcer_record.MAX_LOOKUPS)
+
+    SEARCH_BUDGET_CAP = 1500   # v13.52: 15 stories (the exploration maximum) x the per-story worst (72), with room
 
     CONSENSUS_REWORDINGS = ("latest commentary", "what analysts expect", "reaction")
 
@@ -18335,7 +18358,8 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
         3 lawsuit stories at 18 each, but an app or replay run explores 5 by default (90), so stories 4 and 5
         had no "already said" search and their ideas looked new because nothing published was found."""
         stories = _env_int("EVENT_INTELLIGENCE_INSIGHT_EXPLORATION", 5, 0, 15)
-        return min(500, max(60, stories * cls.grounded_per_story() + 10))
+        # v13.52 (R26): cap raised from 500 - with the search-first retries 12 stories need 552
+        return min(cls.SEARCH_BUDGET_CAP, max(60, stories * cls.grounded_per_story() + 10))
 
     def _grounded_helper(self) -> Any:
         """The run's Google-grounded search helper for story slots (consensus, story timeline), or False."""
@@ -18346,7 +18370,7 @@ Return at most ONE candidate. A useful connection may be returned with an empty 
             if llm is not None and os.getenv("EVENT_INTELLIGENCE_GROUNDED_SEARCH", "1") != "0":
                 try:
                     from services.grounded_search import GeminiGroundedSearch
-                    limit = _env_int(self.CONSENSUS_SEARCHES_ENV, self.default_consensus_searches(), 0, 500)
+                    limit = _env_int(self.CONSENSUS_SEARCHES_ENV, self.default_consensus_searches(), 0, self.SEARCH_BUDGET_CAP)
                     candidate = GeminiGroundedSearch(llm, max_calls=limit)
                     helper = candidate if limit > 0 and candidate.available else False
                 except Exception as error:

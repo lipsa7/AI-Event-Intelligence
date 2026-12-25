@@ -70,13 +70,15 @@ def test_r21_the_writer_sees_it_and_it_is_wired_and_budgeted(monkeypatch):
     from services.research_orchestrator_service import ResearchOrchestratorService as S
     before = S.grounded_per_story()
     monkeypatch.setattr(enforcer_record, "MAX_LOOKUPS", enforcer_record.MAX_LOOKUPS + 3)
-    assert S.grounded_per_story() == before + 3        # the search budget grows with the lookups
+    from services import grounded_search   # v13.52 (R26): each lookup may be asked twice (search-first retry)
+    assert S.grounded_per_story() == before + 3 * (1 + (grounded_search.RETRY_CALLS if grounded_search.search_retry_on() else 0))
     from tools import fresh_run
     monkeypatch.setattr(enforcer_record, "MAX_LOOKUPS", 1)
     worst1 = fresh_run.per_story_new_calls()["lawsuit"][1]
     monkeypatch.setattr(enforcer_record, "MAX_LOOKUPS", 4)
     # and so does the cost estimate: each lookup, plus its possible second no-search pass (v13.51 bug check)
-    assert fresh_run.per_story_new_calls()["lawsuit"][1] == worst1 + 6
+    # v13.52 (R26): + its possible search-first retry
+    assert fresh_run.per_story_new_calls()["lawsuit"][1] == worst1 + 3 * (2 + (grounded_search.RETRY_CALLS if grounded_search.search_retry_on() else 0))
 
 
 TEXAS = "Texas sues OpenAI; a court-approved evaluator must approve new models before release"

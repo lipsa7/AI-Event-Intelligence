@@ -2136,3 +2136,19 @@ mind. Each fix has a test that failed on v13.51.1 (R25).
   "accused of/by", "sued by" and "filed by" don't count, and "v" without a dot is accepted.
 - Results: new tests failed on v13.51.4 (6 cases) and pass; requirements check all pass; break-it all caught (49);
   full suite no new failures. No paid call added.
+
+## v13.52 (25 Dec 2026) - a search answer with no sources is asked again until it has sources (R26)
+- Run of 25 Dec: 9 of 11 free-form search answers (filings, earlier similar cases, timeline, background, the
+  enforcer's record) came back with text but no sources - the cheap search model answered from memory. Their rows
+  were correctly dropped, but nothing asked again and nothing said so; the enforcer's 8 past cases never reached the
+  writer. Google's docs: a model given the search tool may answer without searching (no groundingMetadata), and the
+  always-search setting works only on Gemini 1.0/1.5, so 3.x models cannot be forced.
+- `grounded_search._answer_live`: an answer with no sources is asked again - the same model told to search first,
+  then gemini-3.6-flash, then the plain short search (which searched every time on 25 Dec), whose sourced snippets
+  become rows through the existing converting step. An answer with no sources is not recorded for replay.
+- Printout: "SEARCH CHECK: n of m search questions came back with sources" with, per question, whether it had
+  sources and which step got them (try_variants; logged as search_check in every run). Enforcer receipt: "searched".
+- Budget: up to 3 extra calls per free-form answer (14 a legal story) counted in the grounded budget and the cost
+  estimate; search budget cap 500 -> 1500 (15 stories x 74). try_variants VERSION label fixed (said v13.47.2).
+- Results: new tests (fake model that never searches) failed on v13.51.5 (7 of 7) and pass; requirements check all
+  pass; break-it 54 of 54 caught; full suite no new failures. Typical extra cost: a few cheap calls a story.

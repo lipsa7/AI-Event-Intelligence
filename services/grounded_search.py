@@ -28,6 +28,7 @@ from __future__ import annotations
 import concurrent.futures
 import logging
 import os
+import re
 import json
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -111,6 +112,55 @@ def _blind_filter(rows: list) -> list:
 import threading as _threading
 _SEARCH_LOCK = _threading.Lock()
 SEARCH_USAGE_FILE = Path(__file__).resolve().parents[1] / "data" / "google_search_usage.json"
+
+
+# v13.52 (REQUIREMENTS.md R26): what happened to the free-form grounded answers this run
+ANSWER_STATS = {"asked": 0, "first try": 0, "search-first retry": 0, "stronger model": 0, "plain search": 0,
+                "never searched": 0, "failed": 0}
+ANSWER_STEPS: list[dict[str, Any]] = []   # per question: what was asked, whether it had sources, which step got them
+DEFAULT_RETRY_MODEL = "gemini-3.6-flash"   # the model in Google's own grounding example (ai.google.dev, google-search)
+SEARCH_FIRST = ("Run a Google Search before answering and answer only from what the search returns; if the search "
+                "finds nothing, say NOT FOUND.\n")
+RETRY_CALLS = 3   # at worst per answer: search-first retry, stronger model, plain search
+
+
+def _count_step(step: str) -> None:
+    ANSWER_STATS[step] = ANSWER_STATS.get(step, 0) + 1
+
+
+def _log_step(prompt: str, step: str, found: bool) -> None:
+    ANSWER_STEPS.append({"question": short_query(prompt)[:120], "sources": found, "step": step})
+
+
+def short_query(prompt: str) -> str:
+    """The question in a few words, for the plain search: instructions and the row format dropped."""
+    text = _clean(str(prompt).replace(SEARCH_FIRST.strip(), ""))
+    text = re.sub(r"^(?:using web search,?\s*|as of \d{4}-\d{2}-\d{2},?\s*)+", "", text, flags=re.I)
+    text = re.split(r"\s(?:One line per|Only cases|No other text|No commentary|exactly:)", text)[0]
+    return " ".join(text.split()[:30])
+
+
+def search_retry_on() -> bool:
+    """One retry for an answer that came back without searching (EVENT_INTELLIGENCE_SEARCH_RETRY, default on)."""
+    return os.getenv("EVENT_INTELLIGENCE_SEARCH_RETRY", "1").strip().casefold() not in {"0", "false", "no"}
+
+
+def search_retry_model() -> str:
+    return _clean(os.getenv("GEMINI_SEARCH_RETRY_MODEL")) or DEFAULT_RETRY_MODEL
+
+
+def search_check_line() -> str:
+    st = ANSWER_STATS
+    if not st["asked"]:
+        return ""
+    found = st["asked"] - st["never searched"] - st["failed"]
+    line = (f"SEARCH CHECK: {found} of {st['asked']} search questions came back with sources (first try "
+            f"{st['first try']}, search-first retry {st['search-first retry']}, stronger model {st['stronger model']}, "
+            f"plain search {st['plain search']}); {st['never searched']} never searched and {st['failed']} failed - "
+            f"their rows were not used.")
+    lines = [("WARNING - " + line) if st["never searched"] + st["failed"] else line]
+    lines += [f"  {'sources' if r['sources'] else 'NO SOURCES'} ({r['step']}): {r['question']}" for r in ANSWER_STEPS]
+    return "\n".join(lines)
 
 
 def searches_this_month() -> int:
@@ -375,39 +425,105 @@ class GeminiGroundedSearch:
         from services import replay_cache
         if replay_cache.mode():
             k = replay_cache.key("grounded-answer", self.model_name, prompt, _blind_suffix())
+            if replay_cache.mode() == "record":   # v13.52 (R26): an answer with no sources is not recorded for replay
+                out = self._answer_live(prompt, timeout_seconds=timeout_seconds)
+                if out.get("links") or out.get("supported"):
+                    replay_cache.put("grounded", k, out, prompt)
+                return out
             return replay_cache.wrap("grounded", k, lambda: self._answer_live(prompt, timeout_seconds=timeout_seconds), prompt)
         return self._answer_live(prompt, timeout_seconds=timeout_seconds)
 
+    def _ask_live(self, prompt: str, model: str, timeout: float) -> Any:
+        """One grounded generate_content call on MODEL (counts toward the call budget and the run ceiling)."""
+        self.calls += 1
+        config_kwargs: dict[str, Any] = {"tools": [self.types.Tool(google_search=self.types.GoogleSearch())],
+                                         "temperature": 0.0}
+        http_options = getattr(self.types, "HttpOptions", None)
+        if http_options is not None:
+            config_kwargs["http_options"] = http_options(timeout=max(1, int(timeout * 1000)))
+        config = self.types.GenerateContentConfig(**config_kwargs)
+        from services.gemini_llm_service import consume_call
+        consume_call()
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        future = pool.submit(self.client.models.generate_content, model=model, contents=prompt, config=config)
+        try:
+            response = future.result(timeout=timeout)
+        finally:
+            pool.shutdown(wait=False)
+        _account(model, response)
+        return response
+
+    def _plain_search_answer(self, prompt: str, timeout: float) -> dict[str, Any] | None:
+        """v13.52 (R26) last step: the plain short search for the same question; its sourced snippets become the
+        answer's supported sentences, which services/grounded_rows.py's converting step turns into rows."""
+        if not self.available:
+            return None
+        query = short_query(prompt)
+        try:
+            found = self._search_live(query, max_results=8, timeout_seconds=timeout)
+        except Exception as error:
+            self.failures.append(type(error).__name__)
+            return None
+        results = [r for r in (found or {}).get("results") or []
+                   if isinstance(r, Mapping) and _clean(r.get("url")) and _clean(r.get("snippet"))]
+        if not results:
+            return None
+        supported = [{"text": _clean(r["snippet"]), "sources": [{"url": _clean(r["url"]), "title": _clean(r.get("title"))}]}
+                     for r in results]
+        return {"text": "", "supported": supported, "links": results, "prompt": prompt, "status": "ok",
+                "searched": True, "model": self.model_name, "step": "plain search", "query": query}
+
     def _answer_live(self, prompt: str, *, timeout_seconds: float | None = None) -> dict[str, Any]:
         """v13.32.2: a free-form grounded question (the story timeline). Returns the answer text, each supported
-        segment with its sources, and the links. Counts toward the same call budget as search()."""
+        segment with its sources, and the links. Counts toward the same call budget as search().
+
+        v13.52 (REQUIREMENTS.md R26): Google's docs say a model given the search tool may answer without searching,
+        and then the answer has no groundingMetadata. On 25 Dec 9 of 11 such answers had no sources, so every row
+        (the enforcer's 8 past cases among them) was dropped. An answer with no sources is asked once more, on
+        the stronger search model with an instruction to search first; ANSWER_STATS counts what happened."""
         prompt = _clean(prompt)
         if not prompt or not self.available:
             return {"text": "", "supported": [], "links": [], "status": "unavailable"}
         prompt += _blind_suffix()   # v13.35: blind runs - as-of date and blocked sites
-        self.calls += 1
         timeout = float(timeout_seconds or self.DEFAULT_TIMEOUT_SECONDS * 2)
+        ANSWER_STATS["asked"] += 1
+        used_model = self.model_name
         try:
-            config_kwargs: dict[str, Any] = {"tools": [self.types.Tool(google_search=self.types.GoogleSearch())],
-                                             "temperature": 0.0}
-            http_options = getattr(self.types, "HttpOptions", None)
-            if http_options is not None:
-                config_kwargs["http_options"] = http_options(timeout=max(1, int(timeout * 1000)))
-            config = self.types.GenerateContentConfig(**config_kwargs)
-            from services.gemini_llm_service import consume_call
-            consume_call()
-            pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
-            future = pool.submit(self.client.models.generate_content, model=self.model_name, contents=prompt,
-                                 config=config)
-            try:
-                response = future.result(timeout=timeout)
-            finally:
-                pool.shutdown(wait=False)
-            _account(self.model_name, response)
+            response = self._ask_live(prompt, self.model_name, timeout)
         except Exception as error:
             self.failures.append(type(error).__name__)
             logger.warning("Grounded answer failed: %s", type(error).__name__)
+            ANSWER_STATS["failed"] += 1
+            _log_step(prompt, "failed: " + type(error).__name__, False)
             return {"text": "", "supported": [], "links": [], "status": "failed:" + type(error).__name__}
+        step = "first try"
+        if not self.chunks(response) and search_retry_on():
+            # v13.52 (review session): Gemini 2.0+ cannot be forced to search (Google: dynamic retrieval, the
+            # always-search threshold, works only on Gemini 1.0/1.5), so the steps get more certain in turn -
+            # the same model told to search first, the stronger model, then the plain short search, which ran
+            # every time on 25 Dec (28 sources for "what experts say")
+            for label, model in (("search-first retry", self.model_name), ("stronger model", search_retry_model())):
+                if not self.available:
+                    break
+                try:
+                    again = self._ask_live(SEARCH_FIRST + prompt, model, timeout)
+                except Exception as error:
+                    self.failures.append(type(error).__name__)
+                    continue
+                if self.chunks(again):
+                    response, used_model, step = again, model, label
+                    break
+            else:
+                fallback = self._plain_search_answer(prompt, timeout)
+                if fallback is not None:
+                    _count_step("plain search")
+                    _log_step(prompt, "plain search", True)
+                    return fallback
+        found = bool(self.chunks(response))
+        if not found:
+            step = "never searched"
+        _count_step(step)
+        _log_step(prompt, step, found)
         chunk_list = self.chunks(response)
         supported = []
         for support in self.supports(response):
@@ -416,6 +532,7 @@ class GeminiGroundedSearch:
                 supported.append(dict({"text": support["text"], "sources": sources},
                                       **{k: support[k] for k in ("start_byte", "end_byte") if k in support}))
         out = {"text": self.answer_text(response), "supported": supported, "links": self.links(response),
+               "searched": bool(chunk_list), "model": used_model, "step": step,
                "prompt": prompt,   # v13.46: the request, for the second pass of services/grounded_rows.py
                "status": "ok"}
         try:   # v13.35: a blind run never sees a line whose only sources are blocked
